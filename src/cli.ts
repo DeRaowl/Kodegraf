@@ -3,6 +3,9 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 import { initCommand } from './commands/init.js';
+import { buildAction } from './commands/build.js';
+import { statsAction } from './commands/stats.js';
+import { doctorAction } from './commands/doctor.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -56,8 +59,8 @@ program
 program
   .command('build')
   .description('Build the knowledge graph from source code')
-  .action(() => {
-    console.log('kodegraf build — not yet implemented');
+  .action(async () => {
+    await buildAction();
   });
 
 program
@@ -71,15 +74,15 @@ program
   .command('stats')
   .description('Show knowledge graph health overview')
   .option('--json', 'Output as JSON')
-  .action(() => {
-    console.log('kodegraf stats — not yet implemented');
+  .action(async (opts: { json?: boolean }) => {
+    await statsAction(opts);
   });
 
 program
   .command('doctor')
   .description('Verify Kodegraf setup and health')
-  .action(() => {
-    console.log('kodegraf doctor — not yet implemented');
+  .action(async () => {
+    await doctorAction();
   });
 
 // Query commands
