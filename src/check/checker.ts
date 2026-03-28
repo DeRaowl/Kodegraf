@@ -14,6 +14,15 @@ import { parseDiff, isLineInChangedRange } from './diff.js';
 import { checkImportExists } from './checks/import-exists.js';
 import { checkExportExists } from './checks/export-exists.js';
 import { checkFnExists } from './checks/fn-exists.js';
+import { checkEnumValue } from './checks/enum-value.js';
+import { checkModelName } from './checks/model-name.js';
+import { checkFnSignature } from './checks/fn-signature.js';
+import { checkTypeField } from './checks/type-field.js';
+import { checkBoundary } from './checks/boundary.js';
+import { checkTestExists } from './checks/test-exists.js';
+import { checkEnvVar } from './checks/env-var.js';
+import { checkDeprecated } from './checks/deprecated.js';
+import { checkRouteHandler } from './checks/route-handler.js';
 
 /**
  * Simple glob matcher for ignore patterns.
@@ -49,6 +58,15 @@ const CHECKS = [
   checkImportExists,
   checkExportExists,
   checkFnExists,
+  checkEnumValue,
+  checkModelName,
+  checkFnSignature,
+  checkTypeField,
+  checkBoundary,
+  checkTestExists,
+  checkEnvVar,
+  checkDeprecated,
+  checkRouteHandler,
 ];
 
 /**
