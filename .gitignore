@@ -1,0 +1,11 @@
+.claude/
+node_modules/
+dist/
+.kodegraf/graph.db
+.kodegraf/graph.db-wal
+.kodegraf/graph.db-shm
+.kodegraf/graph.db.lock
+.kodegraf/vault/
+*.tsbuildinfo
+coverage/
+.DS_Store
