@@ -21,6 +21,8 @@ import { hotspotsAction } from './commands/hotspots.js';
 import { staleAction } from './commands/stale.js';
 import { queryAction } from './commands/query.js';
 import { checkAction } from './commands/check.js';
+import { learnAction } from './commands/learn.js';
+import { generateRulesAction } from './commands/generate-rules.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -243,6 +245,24 @@ program
   .option('--quiet', 'Minimal output')
   .action(async (file: string | undefined, opts: { diff?: string; ci?: boolean; fix?: boolean; json?: boolean; quiet?: boolean }) => {
     await checkAction(file, opts);
+  });
+
+// Intelligence commands
+program
+  .command('learn [values...]')
+  .description('Record a correction: kodegraf learn <hallucinated> <correct>')
+  .option('--list', 'Show all stored corrections')
+  .option('--clear', 'Remove all stored corrections')
+  .option('--expire', 'Remove corrections older than 30 days')
+  .action(async (values: string[], opts: { list?: boolean; clear?: boolean; expire?: boolean }) => {
+    await learnAction(values, opts);
+  });
+
+program
+  .command('generate-rules')
+  .description('Generate/update CLAUDE.md with codebase intelligence')
+  .action(async () => {
+    await generateRulesAction();
   });
 
 // Export commands

@@ -315,6 +315,50 @@ function addToGitignore(projectRoot: string, entry: string): void {
   }
 }
 
+// ── Claude Settings Helper ──────────────────────────────────────────
+
+/**
+ * Write .claude/settings.json with PostToolUse hook configuration.
+ * Only writes if the file doesn't already exist.
+ * Returns true if written, false if skipped.
+ */
+export function writeClaudeSettings(projectRoot: string): boolean {
+  const claudeDir = join(projectRoot, '.claude');
+  const settingsPath = join(claudeDir, 'settings.json');
+
+  if (existsSync(settingsPath)) {
+    console.log(
+      '.claude/settings.json already exists. To add Kodegraf hooks, add this manually:\n' +
+      '  "hooks": { "PostToolUse": [{ "matcher": "Write|Edit", "hooks": [{ "type": "command", "command": "node ' +
+      join(projectRoot, 'dist', 'hook-check.js') +
+      '", "timeout": 10 }] }] }',
+    );
+    return false;
+  }
+
+  const hookCommand = `node ${join(projectRoot, 'dist', 'hook-check.js')}`;
+  const settings = {
+    hooks: {
+      PostToolUse: [
+        {
+          matcher: 'Write|Edit',
+          hooks: [
+            {
+              type: 'command',
+              command: hookCommand,
+              timeout: 10,
+            },
+          ],
+        },
+      ],
+    },
+  };
+
+  mkdirSync(claudeDir, { recursive: true });
+  writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n');
+  return true;
+}
+
 // ── Init Command Handler ─────────────────────────────────────────────
 
 export interface InitResult {
@@ -387,6 +431,9 @@ export async function initCommand(projectRoot: string, options?: { force?: boole
 
   // Add graph.db to .gitignore
   addToGitignore(projectRoot, '.kodegraf/graph.db');
+
+  // Write .claude/settings.json with hook configuration
+  writeClaudeSettings(projectRoot);
 
   return {
     configPath,

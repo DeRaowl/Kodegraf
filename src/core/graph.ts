@@ -43,6 +43,25 @@ export interface FeatureRow {
   detected_via: string;
 }
 
+export interface HallucinationRow {
+  id: number;
+  node_id: string | null;
+  hallucinated_value: string;
+  correct_value: string;
+  provider: string | null;
+  model: string | null;
+  detected_at: string;
+  source: string;
+}
+
+export interface HallucinationSummary {
+  hallucinatedValue: string;
+  correctValue: string;
+  count: number;
+  lastSeen: string;
+  source: string;
+}
+
 export interface EdgeQueryOptions {
   sourceId?: string;
   targetId?: string;
@@ -488,6 +507,84 @@ export class Graph {
    */
   getFeatures(): FeatureRow[] {
     return this.db.prepare('SELECT * FROM features').all() as FeatureRow[];
+  }
+
+  // ── Hallucination operations ─────────────────────────────────────
+
+  /**
+   * Record a hallucination (wrong value and its correction).
+   */
+  addHallucination(entry: {
+    hallucinatedValue: string;
+    correctValue: string;
+    checkId?: string;
+    filePath?: string;
+    nodeId?: string;
+    provider?: string;
+    model?: string;
+    source?: string;
+  }): void {
+    this.db.prepare(`
+      INSERT INTO hallucinations
+        (node_id, hallucinated_value, correct_value, provider, model, detected_at, source)
+      VALUES (@node_id, @hallucinated_value, @correct_value, @provider, @model, @detected_at, @source)
+    `).run({
+      node_id: entry.nodeId ?? null,
+      hallucinated_value: entry.hallucinatedValue,
+      correct_value: entry.correctValue,
+      provider: entry.provider ?? null,
+      model: entry.model ?? null,
+      detected_at: new Date().toISOString(),
+      source: entry.source ?? 'validate',
+    });
+  }
+
+  /**
+   * Get top hallucinations grouped by (hallucinated_value, correct_value),
+   * ordered by frequency descending.
+   */
+  getTopHallucinations(limit = 10): HallucinationSummary[] {
+    return this.db.prepare(`
+      SELECT
+        hallucinated_value AS hallucinatedValue,
+        correct_value AS correctValue,
+        COUNT(*) AS count,
+        MAX(detected_at) AS lastSeen,
+        source
+      FROM hallucinations
+      GROUP BY hallucinated_value, correct_value
+      ORDER BY count DESC
+      LIMIT ?
+    `).all(limit) as HallucinationSummary[];
+  }
+
+  /**
+   * Delete hallucinations older than the given number of days.
+   */
+  expireHallucinations(olderThanDays = 30): void {
+    const cutoff = new Date(Date.now() - olderThanDays * 24 * 60 * 60 * 1000).toISOString();
+    this.db.prepare('DELETE FROM hallucinations WHERE detected_at < ?').run(cutoff);
+  }
+
+  /**
+   * Get total count of hallucination records.
+   */
+  getHallucinationCount(): number {
+    return (this.db.prepare('SELECT COUNT(*) AS count FROM hallucinations').get() as { count: number }).count;
+  }
+
+  /**
+   * Get all hallucination rows ordered by most recent first.
+   */
+  getAllHallucinations(): HallucinationRow[] {
+    return this.db.prepare('SELECT * FROM hallucinations ORDER BY detected_at DESC').all() as HallucinationRow[];
+  }
+
+  /**
+   * Delete all hallucination records.
+   */
+  clearHallucinations(): void {
+    this.db.prepare('DELETE FROM hallucinations').run();
   }
 
   // ── Lifecycle ────────────────────────────────────────────────────

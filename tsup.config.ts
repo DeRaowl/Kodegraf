@@ -1,7 +1,7 @@
 import { defineConfig } from 'tsup';
 
 export default defineConfig({
-  entry: ['src/cli.ts', 'src/mcp-server.ts'],
+  entry: ['src/cli.ts', 'src/mcp-server.ts', 'src/hook-check.ts'],
   format: ['esm'],
   dts: true,
   sourcemap: true,
