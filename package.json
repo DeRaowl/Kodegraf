@@ -6,7 +6,8 @@
   "main": "./dist/cli.js",
   "types": "./dist/cli.d.ts",
   "bin": {
-    "kodegraf": "./bin/kodegraf.mjs"
+    "kodegraf": "./bin/kodegraf.mjs",
+    "kodegraf-mcp": "./bin/kodegraf-mcp.mjs"
   },
   "engines": {
     "node": ">=18"
@@ -39,6 +40,7 @@
   "author": "",
   "license": "MIT",
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.28.0",
     "better-sqlite3": "^12.8.0",
     "chalk": "^5.4.1",
     "commander": "^13.1.0",
@@ -48,8 +50,9 @@
     "handlebars": "^4.7.8",
     "ignore": "^7.0.3",
     "ora": "^8.2.0",
+    "tree-sitter-wasms": "^0.1.13",
     "web-tree-sitter": "^0.25.3",
-    "tree-sitter-wasms": "^0.1.13"
+    "zod": "^4.3.6"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13",
