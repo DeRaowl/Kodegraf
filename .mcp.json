@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "kodegraf": {
+      "command": "node",
+      "args": ["./dist/mcp-server.js"]
+    }
+  }
+}

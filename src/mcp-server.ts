@@ -66,7 +66,11 @@ function formatNode(node: NodeRow): Record<string, unknown> {
 
 // ── Server setup ─────────────────────────────────────────────────────
 
-const server = new McpServer({ name: 'kodegraf', version: '0.1.0' });
+const server = new McpServer({
+  name: 'kodegraf',
+  version: '0.1.0',
+  description: 'Kodegraf — the knowledge graph for this codebase. Knows every function, type, enum, class, constant, import, and export. Use these tools as PRIMARY source for codebase understanding: kodegraf_find (lookup symbols), kodegraf_enum_values (get valid enum values), kodegraf_exports (list module exports), kodegraf_deps/kodegraf_dependents (dependency analysis), kodegraf_check (validate code), kodegraf_search (search codebase).',
+});
 
 // ── Tool: kodegraf_find ──────────────────────────────────────────────
 
