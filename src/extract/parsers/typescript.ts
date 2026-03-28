@@ -29,7 +29,7 @@ function moduleQname(filePath: string): string {
  * We strip the leading quote characters and any `.js` / `.mjs` extension so
  * the result is an extensionless relative path like `src/models`.
  */
-function resolveImportSource(importSource: string, importerFilePath: string): string {
+export function resolveImportSource(importSource: string, importerFilePath: string): string {
   // Strip quotes
   const raw = importSource.replace(/^['"]|['"]$/g, '');
 

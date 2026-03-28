@@ -6,6 +6,21 @@ import { initCommand } from './commands/init.js';
 import { buildAction } from './commands/build.js';
 import { statsAction } from './commands/stats.js';
 import { doctorAction } from './commands/doctor.js';
+import { findAction } from './commands/find.js';
+import { depsAction } from './commands/deps.js';
+import { dependentsAction } from './commands/dependents.js';
+import { impactAction } from './commands/impact.js';
+import { hubsAction } from './commands/hubs.js';
+import { gapsAction } from './commands/gaps.js';
+import { boundariesAction } from './commands/boundaries.js';
+import { cyclesAction } from './commands/cycles.js';
+import { layersAction } from './commands/layers.js';
+import { coverageAction } from './commands/coverage.js';
+import { recentAction } from './commands/recent.js';
+import { hotspotsAction } from './commands/hotspots.js';
+import { staleAction } from './commands/stale.js';
+import { queryAction } from './commands/query.js';
+import { checkAction } from './commands/check.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -91,17 +106,17 @@ program
   .description('Search the knowledge graph with natural language')
   .option('--json', 'Output as JSON')
   .option('--quiet', 'Minimal output')
-  .action(() => {
-    console.log('kodegraf query — not yet implemented');
+  .action(async (text: string, opts: { json?: boolean; quiet?: boolean }) => {
+    await queryAction(text, opts);
   });
 
 program
   .command('find <name>')
-  .description('Exact symbol lookup')
+  .description('Search for symbols by name')
   .option('--json', 'Output as JSON')
   .option('--quiet', 'Minimal output')
-  .action(() => {
-    console.log('kodegraf find — not yet implemented');
+  .action(async (name: string, opts: { json?: boolean; quiet?: boolean }) => {
+    await findAction(name, opts);
   });
 
 program
@@ -110,8 +125,8 @@ program
   .option('--tree', 'Show as dependency tree')
   .option('--json', 'Output as JSON')
   .option('--quiet', 'Minimal output')
-  .action(() => {
-    console.log('kodegraf deps — not yet implemented');
+  .action(async (target: string, opts: { tree?: boolean; json?: boolean; quiet?: boolean }) => {
+    await depsAction(target, opts);
   });
 
 program
@@ -119,8 +134,8 @@ program
   .description('Show what depends on a file or symbol')
   .option('--json', 'Output as JSON')
   .option('--quiet', 'Minimal output')
-  .action(() => {
-    console.log('kodegraf dependents — not yet implemented');
+  .action(async (target: string, opts: { json?: boolean; quiet?: boolean }) => {
+    await dependentsAction(target, opts);
   });
 
 program
@@ -128,8 +143,9 @@ program
   .description('Transitive impact analysis for a file or symbol')
   .option('--json', 'Output as JSON')
   .option('--quiet', 'Minimal output')
-  .action(() => {
-    console.log('kodegraf impact — not yet implemented');
+  .option('--depth <n>', 'Maximum traversal depth', '10')
+  .action(async (target: string, opts: { json?: boolean; quiet?: boolean; depth?: string }) => {
+    await impactAction(target, { ...opts, depth: opts.depth ? parseInt(opts.depth, 10) : undefined });
   });
 
 program
@@ -137,8 +153,8 @@ program
   .description('Module boundary violation report')
   .option('--json', 'Output as JSON')
   .option('--quiet', 'Minimal output')
-  .action(() => {
-    console.log('kodegraf boundaries — not yet implemented');
+  .action(async (opts: { json?: boolean; quiet?: boolean }) => {
+    await boundariesAction(opts);
   });
 
 program
@@ -146,8 +162,9 @@ program
   .description('Files with most dependents')
   .option('--json', 'Output as JSON')
   .option('--quiet', 'Minimal output')
-  .action(() => {
-    console.log('kodegraf hubs — not yet implemented');
+  .option('--limit <n>', 'Number of results to show', '10')
+  .action(async (opts: { json?: boolean; quiet?: boolean; limit?: string }) => {
+    await hubsAction({ ...opts, limit: opts.limit ? parseInt(opts.limit, 10) : undefined });
   });
 
 program
@@ -155,8 +172,8 @@ program
   .description('Circular dependency detection')
   .option('--json', 'Output as JSON')
   .option('--quiet', 'Minimal output')
-  .action(() => {
-    console.log('kodegraf cycles — not yet implemented');
+  .action(async (opts: { json?: boolean; quiet?: boolean }) => {
+    await cyclesAction(opts);
   });
 
 program
@@ -164,8 +181,8 @@ program
   .description('Layer diagram (frontend → backend → db)')
   .option('--json', 'Output as JSON')
   .option('--quiet', 'Minimal output')
-  .action(() => {
-    console.log('kodegraf layers — not yet implemented');
+  .action(async (opts: { json?: boolean; quiet?: boolean }) => {
+    await layersAction(opts);
   });
 
 program
@@ -173,8 +190,8 @@ program
   .description('Files with no test coverage')
   .option('--json', 'Output as JSON')
   .option('--quiet', 'Minimal output')
-  .action(() => {
-    console.log('kodegraf gaps — not yet implemented');
+  .action(async (opts: { json?: boolean; quiet?: boolean }) => {
+    await gapsAction(opts);
   });
 
 program
@@ -182,8 +199,8 @@ program
   .description('Coverage for a feature or the whole project')
   .option('--json', 'Output as JSON')
   .option('--quiet', 'Minimal output')
-  .action(() => {
-    console.log('kodegraf coverage — not yet implemented');
+  .action(async (feature: string | undefined, opts: { json?: boolean; quiet?: boolean }) => {
+    await coverageAction(feature, opts);
   });
 
 program
@@ -192,8 +209,8 @@ program
   .option('--since <timeframe>', 'Time range (e.g., "2 weeks ago")')
   .option('--json', 'Output as JSON')
   .option('--quiet', 'Minimal output')
-  .action(() => {
-    console.log('kodegraf recent — not yet implemented');
+  .action(async (opts: { since?: string; json?: boolean; quiet?: boolean }) => {
+    await recentAction(opts);
   });
 
 program
@@ -201,8 +218,9 @@ program
   .description('Most frequently changed files')
   .option('--json', 'Output as JSON')
   .option('--quiet', 'Minimal output')
-  .action(() => {
-    console.log('kodegraf hotspots — not yet implemented');
+  .option('--limit <n>', 'Number of results to show', '10')
+  .action(async (opts: { json?: boolean; quiet?: boolean; limit?: string }) => {
+    await hotspotsAction({ ...opts, limit: opts.limit ? parseInt(opts.limit, 10) : undefined });
   });
 
 program
@@ -210,8 +228,8 @@ program
   .description('Files not touched in 3+ months')
   .option('--json', 'Output as JSON')
   .option('--quiet', 'Minimal output')
-  .action(() => {
-    console.log('kodegraf stale — not yet implemented');
+  .action(async (opts: { json?: boolean; quiet?: boolean }) => {
+    await staleAction(opts);
   });
 
 // Validation commands
@@ -223,8 +241,8 @@ program
   .option('--fix', 'Show fix suggestions for failures')
   .option('--json', 'Output as JSON')
   .option('--quiet', 'Minimal output')
-  .action(() => {
-    console.log('kodegraf check — not yet implemented');
+  .action(async (file: string | undefined, opts: { diff?: string; ci?: boolean; fix?: boolean; json?: boolean; quiet?: boolean }) => {
+    await checkAction(file, opts);
   });
 
 // Export commands
