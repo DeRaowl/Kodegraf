@@ -8,7 +8,8 @@
   "bin": {
     "kodegraf": "./bin/kodegraf.mjs",
     "kodegraf-mcp": "./bin/kodegraf-mcp.mjs",
-    "kodegraf-hook": "./bin/kodegraf-hook.mjs"
+    "kodegraf-hook": "./bin/kodegraf-hook.mjs",
+    "kodegraf-session": "./bin/kodegraf-session.mjs"
   },
   "engines": {
     "node": ">=18"

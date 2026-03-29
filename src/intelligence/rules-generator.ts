@@ -2,7 +2,7 @@
  * Smart CLAUDE.md generator — produces content with mistake memory,
  * conventions, and architecture map for injection into CLAUDE.md.
  *
- * Total generated content is kept under 50 lines.
+ * Total generated content is kept under 60 lines.
  */
 
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
@@ -56,6 +56,15 @@ export function generateRules(projectRoot: string, graph: Graph): string {
   } else {
     lines.push(archMap);
   }
+  lines.push('');
+
+  // Section 4: Deep Reference (vault pointer)
+  lines.push('## Deep Reference');
+  lines.push('When you need exact function signatures, type definitions, enum values, or module exports,');
+  lines.push('read the relevant file in .kodegraf/vault/ before writing code:');
+  lines.push('- .kodegraf/vault/modules/ — every source file\'s exports and imports');
+  lines.push('- .kodegraf/vault/types/ — all interfaces and type definitions');
+  lines.push('- .kodegraf/vault/enums/ — all enums with valid values');
 
   return lines.join('\n');
 }

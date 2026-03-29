@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync, mkdirSync, appendFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync, appendFileSync, statSync, chmodSync } from 'node:fs';
 import { join, basename, extname } from 'node:path';
 import { readdirSync } from 'node:fs';
 import {
@@ -318,7 +318,7 @@ function addToGitignore(projectRoot: string, entry: string): void {
 // ── Claude Settings Helper ──────────────────────────────────────────
 
 /**
- * Write .claude/settings.json with PostToolUse hook configuration.
+ * Write .claude/settings.json with PostToolUse and SessionStart hook configuration.
  * Only writes if the file doesn't already exist.
  * Returns true if written, false if skipped.
  */
@@ -329,14 +329,13 @@ export function writeClaudeSettings(projectRoot: string): boolean {
   if (existsSync(settingsPath)) {
     console.log(
       '.claude/settings.json already exists. To add Kodegraf hooks, add this manually:\n' +
-      '  "hooks": { "PostToolUse": [{ "matcher": "Write|Edit", "hooks": [{ "type": "command", "command": "node ' +
-      join(projectRoot, 'dist', 'hook-check.js') +
-      '", "timeout": 10 }] }] }',
+      '  See Kodegraf docs for PostToolUse + SessionStart hook config.',
     );
     return false;
   }
 
-  const hookCommand = `node ${join(projectRoot, 'dist', 'hook-check.js')}`;
+  const hookCheckCommand = `node ${join(projectRoot, 'dist', 'hook-check.js')}`;
+  const hookSessionCommand = `node ${join(projectRoot, 'dist', 'hook-session.js')}`;
   const settings = {
     hooks: {
       PostToolUse: [
@@ -345,8 +344,19 @@ export function writeClaudeSettings(projectRoot: string): boolean {
           hooks: [
             {
               type: 'command',
-              command: hookCommand,
+              command: hookCheckCommand,
               timeout: 10,
+            },
+          ],
+        },
+      ],
+      SessionStart: [
+        {
+          hooks: [
+            {
+              type: 'command',
+              command: hookSessionCommand,
+              timeout: 30,
             },
           ],
         },
@@ -356,6 +366,41 @@ export function writeClaudeSettings(projectRoot: string): boolean {
 
   mkdirSync(claudeDir, { recursive: true });
   writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n');
+  return true;
+}
+
+/**
+ * Set up a git post-commit hook that runs kodegraf session sync.
+ * Only creates the hook if .git/hooks exists and the hook file doesn't already exist.
+ */
+export function writeGitPostCommitHook(projectRoot: string): boolean {
+  const hooksDir = join(projectRoot, '.git', 'hooks');
+  const hookPath = join(hooksDir, 'post-commit');
+
+  // Only if this is a git repo
+  if (!existsSync(join(projectRoot, '.git'))) {
+    return false;
+  }
+
+  // Don't overwrite existing hook
+  if (existsSync(hookPath)) {
+    return false;
+  }
+
+  // Ensure hooks directory exists
+  mkdirSync(hooksDir, { recursive: true });
+
+  const hookSessionCommand = `node ${join(projectRoot, 'dist', 'hook-session.js')}`;
+  const hookContent = `#!/bin/sh
+# Kodegraf post-commit hook — sync graph after commit
+${hookSessionCommand} 2>/dev/null || true
+`;
+
+  writeFileSync(hookPath, hookContent);
+
+  // Make executable
+  chmodSync(hookPath, 0o755);
+
   return true;
 }
 
@@ -434,6 +479,9 @@ export async function initCommand(projectRoot: string, options?: { force?: boole
 
   // Write .claude/settings.json with hook configuration
   writeClaudeSettings(projectRoot);
+
+  // Set up git post-commit hook
+  writeGitPostCommitHook(projectRoot);
 
   return {
     configPath,

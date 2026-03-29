@@ -18,6 +18,8 @@ import { mapTestCoverage } from './coverage.js';
 import { computeRiskScores } from './risk.js';
 import type { ExtractedNode, ExtractedEdge } from './types.js';
 import { generateVault } from '../vault/generator.js';
+import { generateRules, updateClaudemd } from '../intelligence/rules-generator.js';
+import { writeToClaudeMemory } from '../intelligence/claude-memory.js';
 
 // ── Build result type ───────────────────────────────────────────────
 
@@ -190,7 +192,21 @@ export async function buildGraph(
     includeMermaid: config.vault?.include_mermaid ?? true,
   });
 
-  // 12. Dispose parser, close graph, return stats
+  // 12. Generate CLAUDE.md rules and Claude memory
+  try {
+    const rulesContent = generateRules(projectRoot, graph);
+    updateClaudemd(projectRoot, rulesContent);
+  } catch {
+    // Non-fatal: don't fail the build if rules generation fails
+  }
+
+  try {
+    writeToClaudeMemory(projectRoot, graph);
+  } catch {
+    // Non-fatal: don't fail the build if memory writing fails
+  }
+
+  // 13. Dispose parser, close graph, return stats
   tsParser.dispose();
   graph.close();
 

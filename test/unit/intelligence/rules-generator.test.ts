@@ -87,7 +87,7 @@ describe('generateRules', () => {
     expect(content).toContain('No strong conventions detected yet');
   });
 
-  it('total generated content is under 50 lines', () => {
+  it('total generated content is under 60 lines', () => {
     // Populate with a realistic amount of data
     graph.addNodes([
       makeModule('src/core/graph.ts'),
@@ -108,7 +108,15 @@ describe('generateRules', () => {
 
     const content = generateRules(tmpDir, graph);
     const lineCount = content.split('\n').length;
-    expect(lineCount).toBeLessThan(50);
+    expect(lineCount).toBeLessThan(60);
+  });
+
+  it('includes Deep Reference section with vault pointers', () => {
+    const content = generateRules(tmpDir, graph);
+    expect(content).toContain('## Deep Reference');
+    expect(content).toContain('.kodegraf/vault/modules/');
+    expect(content).toContain('.kodegraf/vault/types/');
+    expect(content).toContain('.kodegraf/vault/enums/');
   });
 });
 
