@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync, appendFileSync, statSync, chmodSync } from 'node:fs';
 import { join, basename, extname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { readdirSync } from 'node:fs';
 import {
   getDefaultConfig,
@@ -334,8 +335,11 @@ export function writeClaudeSettings(projectRoot: string): boolean {
     return false;
   }
 
-  const hookCheckCommand = `node ${join(projectRoot, 'dist', 'hook-check.js')}`;
-  const hookSessionCommand = `node ${join(projectRoot, 'dist', 'hook-session.js')}`;
+  // Resolve Kodegraf's install location (where the dist/ folder is)
+  // import.meta.url points to dist/cli.js (bundled by tsup), so go up once to get Kodegraf root
+  const kodegrafRoot = join(fileURLToPath(import.meta.url), '..', '..');
+  const hookCheckCommand = `node ${join(kodegrafRoot, 'dist', 'hook-check.js')}`;
+  const hookSessionCommand = `node ${join(kodegrafRoot, 'dist', 'hook-session.js')}`;
   const settings = {
     hooks: {
       PostToolUse: [
@@ -390,7 +394,8 @@ export function writeGitPostCommitHook(projectRoot: string): boolean {
   // Ensure hooks directory exists
   mkdirSync(hooksDir, { recursive: true });
 
-  const hookSessionCommand = `node ${join(projectRoot, 'dist', 'hook-session.js')}`;
+  const kodegrafRoot2 = join(fileURLToPath(import.meta.url), '..', '..');
+  const hookSessionCommand = `node ${join(kodegrafRoot2, 'dist', 'hook-session.js')}`;
   const hookContent = `#!/bin/sh
 # Kodegraf post-commit hook — sync graph after commit
 ${hookSessionCommand} 2>/dev/null || true
