@@ -68,8 +68,8 @@ export async function buildGraph(
   const dbPath = join(kodegrafDir, 'graph.db');
   const graph = new Graph(dbPath);
 
-  // 3. Clear existing graph (full rebuild in v1)
-  graph.clearAll();
+  // 3. Clear graph tables only (preserves hallucinations and signal data)
+  graph.clearGraph();
 
   // 4. Walk files using walker with config
   const allFiles = await walkFiles({
@@ -192,12 +192,25 @@ export async function buildGraph(
     includeMermaid: config.vault?.include_mermaid ?? true,
   });
 
-  // 12. Generate CLAUDE.md rules and Claude memory
+  // 12. Generate CLAUDE.md rules (signal-aware) and Claude memory
   try {
-    const rulesContent = generateRules(projectRoot, graph);
-    updateClaudemd(projectRoot, rulesContent);
+    const { SignalStore } = await import('../signals/store.js');
+    const { refreshRules } = await import('../signals/rule-engine.js');
+    const signalStore = new SignalStore(graph.getDatabase());
+
+    // Prune old signals (90 days)
+    signalStore.pruneOldSignals(90);
+
+    // refreshRules: expires stale rules, syncs with patterns, regenerates CLAUDE.md
+    refreshRules(projectRoot, graph, signalStore);
   } catch {
-    // Non-fatal: don't fail the build if rules generation fails
+    // Fall back to basic rules generation if signal modules fail
+    try {
+      const rulesContent = generateRules(projectRoot, graph);
+      updateClaudemd(projectRoot, rulesContent);
+    } catch {
+      // Non-fatal: don't fail the build if rules generation fails
+    }
   }
 
   try {

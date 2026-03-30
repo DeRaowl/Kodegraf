@@ -84,7 +84,7 @@ describe('generate-rules integration', () => {
     const claudeContent = fs.readFileSync(claudeMdPath, 'utf-8');
     expect(claudeContent).toContain('<!-- kodegraf:start -->');
     expect(claudeContent).toContain('<!-- kodegraf:end -->');
-    expect(claudeContent).toContain('Common Mistakes');
+    expect(claudeContent).toContain('Learned Rules');
     expect(claudeContent).toContain('authenticate(req, res)');
     expect(claudeContent).toContain('Architecture');
 

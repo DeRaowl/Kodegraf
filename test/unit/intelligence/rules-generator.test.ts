@@ -69,7 +69,7 @@ describe('generateRules', () => {
 
     const content = generateRules(tmpDir, graph);
 
-    expect(content).toContain('## Common Mistakes');
+    expect(content).toContain('## Learned Rules');
     expect(content).toContain('authenticate(req, res)');
     expect(content).toContain('requireAuth(request)');
     expect(content).toContain('## Coding Conventions');
@@ -78,8 +78,8 @@ describe('generateRules', () => {
 
   it('shows placeholder message when no hallucinations', () => {
     const content = generateRules(tmpDir, graph);
-    expect(content).toContain('No common mistakes recorded yet');
-    expect(content).toContain('kodegraf learn');
+    expect(content).toContain('No failure patterns recorded yet');
+    expect(content).toContain('Claude Code');
   });
 
   it('shows placeholder when no conventions detected', () => {

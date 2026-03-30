@@ -13,6 +13,8 @@ import { searchNodes, resolveTarget } from './query/engine.js';
 import { fuzzyMatch } from './utils/fuzzy.js';
 import { runChecks } from './check/checker.js';
 import { loadConfig } from './core/config.js';
+import { SignalStore } from './signals/store.js';
+import { detectPatterns, getQualityTrend, getImprovementDelta } from './signals/analyzer.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
@@ -294,6 +296,39 @@ server.tool(
       try {
         const results = graph.search(query);
         return textResult(results.map(formatNode));
+      } finally {
+        graph.close();
+      }
+    } catch (err) {
+      return errorResult(err instanceof Error ? err.message : String(err));
+    }
+  },
+);
+
+// ── Tool: kodegraf_insights ─────────────────────────────────────────
+
+server.tool(
+  'kodegraf_insights',
+  'Get quality insights: session scorecards, failure patterns, active rules, and improvement trends',
+  {},
+  async () => {
+    try {
+      const graph = openGraph();
+      try {
+        const signalStore = new SignalStore(graph.getDatabase());
+        const patterns = detectPatterns(signalStore);
+        const trend = getQualityTrend(signalStore);
+        const delta = getImprovementDelta(signalStore);
+        const rules = signalStore.getActiveRules();
+        const counts = signalStore.getSignalCounts();
+
+        return textResult({
+          failurePatterns: patterns,
+          qualityTrend: trend,
+          improvementDelta: delta,
+          activeRules: rules,
+          signalCounts: counts,
+        });
       } finally {
         graph.close();
       }

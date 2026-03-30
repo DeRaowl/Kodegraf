@@ -1,7 +1,7 @@
 <!-- kodegraf:start -->
-## Common Mistakes
+## Learned Rules
 
-No common mistakes recorded yet. Run `kodegraf learn` to teach corrections.
+No failure patterns recorded yet. Use Kodegraf with Claude Code to begin learning.
 
 ## Coding Conventions
 

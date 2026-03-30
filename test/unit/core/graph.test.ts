@@ -467,6 +467,65 @@ describe('Graph', () => {
     });
   });
 
+  // ── clearGraph ─────────────────────────────────────────────────
+
+  describe('clearGraph', () => {
+    it('removes graph data but preserves hallucinations', () => {
+      graph.addNodes([makeNode()]);
+      graph.addNodes([
+        makeNode({ name: 'handler', qualifiedName: 'api.ts::handler', filePath: 'api.ts' }),
+      ]);
+      graph.addEdges([{
+        sourceQualifiedName: 'api.ts::handler',
+        sourceType: 'function',
+        targetQualifiedName: 'src/lib/auth.ts::requireAuth',
+        targetType: 'function',
+        edgeType: 'calls',
+      }]);
+      graph.setBuildMeta('graph_version', '1');
+      graph.addFeature({ id: 'auth', name: 'Authentication' });
+
+      // Add a hallucination that should survive
+      graph.addHallucination({
+        nodeId: null,
+        hallucinatedValue: 'wrong_import',
+        correctValue: 'correct_import',
+        provider: 'anthropic',
+        model: 'claude-opus-4-6',
+        source: 'hook',
+      });
+
+      graph.clearGraph();
+
+      // Graph data should be gone
+      const stats = graph.getStats();
+      expect(stats.totalNodes).toBe(0);
+      expect(stats.totalEdges).toBe(0);
+      expect(graph.getBuildMeta('graph_version')).toBeUndefined();
+      expect(graph.getFeatures()).toEqual([]);
+
+      // Hallucinations should survive
+      expect(graph.getHallucinationCount()).toBe(1);
+    });
+
+    it('clearAll still removes everything including hallucinations', () => {
+      graph.addNodes([makeNode()]);
+      graph.addHallucination({
+        nodeId: null,
+        hallucinatedValue: 'wrong',
+        correctValue: 'right',
+        provider: 'anthropic',
+        model: 'claude-opus-4-6',
+        source: 'manual',
+      });
+
+      graph.clearAll();
+
+      expect(graph.getStats().totalNodes).toBe(0);
+      expect(graph.getHallucinationCount()).toBe(0);
+    });
+  });
+
   // ── Stats ────────────────────────────────────────────────────────
 
   describe('getStats', () => {

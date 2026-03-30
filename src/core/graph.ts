@@ -414,7 +414,21 @@ export class Graph {
   // ── Bulk operations ──────────────────────────────────────────────
 
   /**
-   * Clear all data from all tables (for full rebuild).
+   * Clear only graph-specific tables (nodes, edges, features, build_meta).
+   * Preserves hallucinations and signal tables across graph rebuilds.
+   */
+  clearGraph(): void {
+    this.db.exec(`
+      DELETE FROM edges;
+      DELETE FROM features;
+      DELETE FROM nodes;
+      DELETE FROM build_meta;
+    `);
+  }
+
+  /**
+   * Clear all data from all tables including hallucinations and signal tables.
+   * Use clearGraph() for normal rebuilds; this is for full reset only.
    */
   clearAll(): void {
     this.db.exec(`
@@ -424,6 +438,16 @@ export class Graph {
       DELETE FROM nodes;
       DELETE FROM build_meta;
     `);
+    // Also clear signal tables if they exist
+    try {
+      this.db.exec(`
+        DELETE FROM check_signals;
+        DELETE FROM rules;
+        DELETE FROM sessions;
+      `);
+    } catch {
+      // Signal tables may not exist yet — that's fine
+    }
   }
 
   // ── Stats ────────────────────────────────────────────────────────

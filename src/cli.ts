@@ -23,6 +23,8 @@ import { queryAction } from './commands/query.js';
 import { checkAction } from './commands/check.js';
 import { learnAction } from './commands/learn.js';
 import { generateRulesAction } from './commands/generate-rules.js';
+import { collectAction } from './commands/collect.js';
+import { insightsAction } from './commands/insights.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -259,10 +261,32 @@ program
   });
 
 program
+  .command('collect')
+  .description('Collect CI and PR signals from GitHub')
+  .option('--pr <number>', 'Fetch data for a specific PR')
+  .option('--recent [count]', 'Fetch recent PRs', '5')
+  .option('--session <id>', 'Link to a specific session')
+  .option('--sessions', 'Collect Claude Code session metadata from JSONL files')
+  .option('--json', 'Output as JSON')
+  .action(async (opts: { pr?: string; recent?: string; session?: string; sessions?: boolean; json?: boolean }) => {
+    await collectAction(opts);
+  });
+
+program
   .command('generate-rules')
   .description('Generate/update CLAUDE.md with codebase intelligence')
   .action(async () => {
     await generateRulesAction();
+  });
+
+program
+  .command('insights')
+  .description('Show quality trends, failure patterns, and active rules')
+  .option('--json', 'Output as JSON')
+  .option('--sessions', 'Show detailed session list')
+  .option('--rules', 'Show detailed rule list')
+  .action(async (opts: { json?: boolean; sessions?: boolean; rules?: boolean }) => {
+    await insightsAction(opts);
   });
 
 // Export commands

@@ -12,6 +12,8 @@ import { existsSync } from 'node:fs';
 import { Graph } from './core/graph.js';
 import { loadConfig } from './core/config.js';
 import { runChecks } from './check/checker.js';
+import { SignalStore } from './signals/store.js';
+import { getCurrentSessionId } from './signals/session-detector.js';
 
 async function main(): Promise<void> {
   try {
@@ -58,7 +60,7 @@ async function main(): Promise<void> {
       // Filter to failures only
       const failures = results.filter((r) => r.status === 'fail');
 
-      // Store failures as hallucinations
+      // Store failures as hallucinations (backward compat)
       for (const failure of failures) {
         if (failure.suggestion) {
           graph.addHallucination({
@@ -69,6 +71,56 @@ async function main(): Promise<void> {
             source: 'hook',
           });
         }
+      }
+
+      // Record check signals with session correlation
+      try {
+        const signalStore = new SignalStore(graph.getDatabase());
+        const sessionInfo = getCurrentSessionId(projectRoot);
+
+        // Ensure session exists
+        if (!signalStore.getSession(sessionInfo.id)) {
+          signalStore.createSession({
+            id: sessionInfo.id,
+            project_path: projectRoot,
+            started_at: new Date().toISOString(),
+            ended_at: null,
+            model: null,
+            pr_number: null,
+            ci_passed: null,
+            quality_score: null,
+          });
+        }
+
+        if (failures.length > 0) {
+          // Record each failure as a check_signal
+          for (const failure of failures) {
+            signalStore.addCheckSignal({
+              session_id: sessionInfo.id,
+              file_path: filePath,
+              check_type: failure.checkId,
+              severity: failure.severity,
+              message: failure.message,
+              suggestion: failure.suggestion ?? null,
+              detected_at: new Date().toISOString(),
+            });
+          }
+
+          // Record rule hits for matching failure categories
+          try {
+            const { recordRuleHit } = await import('./signals/rule-engine.js');
+            for (const failure of failures) {
+              recordRuleHit(signalStore, failure.checkId);
+            }
+          } catch {
+            // Rule hit recording must never crash the hook
+          }
+        } else {
+          // No failures — check if prior failures exist for self-correction detection
+          signalStore.markSelfCorrected(sessionInfo.id, filePath);
+        }
+      } catch {
+        // Signal collection must never crash the hook
       }
 
       // Output failures to stdout for Claude

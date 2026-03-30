@@ -8,6 +8,7 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Graph } from '../core/graph.js';
+import { SignalStore } from '../signals/store.js';
 import { detectConventions, formatConvention } from './conventions.js';
 import { generateArchitectureMap } from './architecture.js';
 
@@ -16,20 +17,34 @@ const MARKER_END = '<!-- kodegraf:end -->';
 
 /**
  * Generate the Kodegraf section content for CLAUDE.md.
- * Three subsections: Common Mistakes, Coding Conventions, Architecture.
+ * Three subsections: Learned Rules, Coding Conventions, Architecture.
+ *
+ * When a SignalStore is provided, rules come from data-driven failure patterns.
+ * Falls back to hallucination-based rules when no SignalStore is available.
  */
-export function generateRules(projectRoot: string, graph: Graph): string {
+export function generateRules(projectRoot: string, graph: Graph, signalStore?: SignalStore): string {
   const lines: string[] = [];
 
-  // Section 1: Common Mistakes
-  lines.push('## Common Mistakes');
+  // Section 1: Learned Rules (data-driven from failure patterns)
+  lines.push('## Learned Rules');
   lines.push('');
-  const hallucinations = graph.getTopHallucinations(10);
-  if (hallucinations.length === 0) {
-    lines.push('No common mistakes recorded yet. Run `kodegraf learn` to teach corrections.');
+
+  const store = signalStore ?? new SignalStore(graph.getDatabase());
+  const activeRules = store.getActiveRules();
+
+  if (activeRules.length > 0) {
+    for (const rule of activeRules) {
+      lines.push(`- ${rule.rule_text}`);
+    }
   } else {
-    for (const h of hallucinations) {
-      lines.push(`- Wrong: \`${h.hallucinatedValue}\` → Correct: \`${h.correctValue}\``);
+    // Fall back to hallucinations if available, otherwise show placeholder
+    const hallucinations = graph.getTopHallucinations(10);
+    if (hallucinations.length > 0) {
+      for (const h of hallucinations) {
+        lines.push(`- Wrong: \`${h.hallucinatedValue}\` → Correct: \`${h.correctValue}\``);
+      }
+    } else {
+      lines.push('No failure patterns recorded yet. Use Kodegraf with Claude Code to begin learning.');
     }
   }
   lines.push('');
