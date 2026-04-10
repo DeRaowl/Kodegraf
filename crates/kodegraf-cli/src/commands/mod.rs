@@ -8,4 +8,5 @@ pub mod hook;
 pub mod impact;
 pub mod init;
 pub mod insights;
+pub mod install;
 pub mod status;

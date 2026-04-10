@@ -96,13 +96,24 @@ fn main() -> anyhow::Result<()> {
         Commands::Check { file } => commands::check::run(&file),
         Commands::Insights { json } => commands::insights::run(json),
         Commands::GenerateRules => commands::generate_rules::run(),
-        Commands::Install { .. } => {
-            eprintln!("kodegraf install — not yet implemented (Phase E)");
-            Ok(())
+        Commands::Install { platform, dry_run } => {
+            commands::install::run(platform.as_deref(), dry_run)
         }
         Commands::Serve => {
-            eprintln!("kodegraf serve — not yet implemented (Phase E)");
-            Ok(())
+            // The MCP server is the kodegraf-mcp binary. When invoked via CLI,
+            // we exec the MCP binary. In practice, AI platforms call kodegraf-mcp directly.
+            eprintln!("Starting MCP server over stdio...");
+            eprintln!("(Press Ctrl+C to stop, or configure your AI tool to call `kodegraf-mcp` directly)");
+            let status = std::process::Command::new("kodegraf-mcp")
+                .stdin(std::process::Stdio::inherit())
+                .stdout(std::process::Stdio::inherit())
+                .stderr(std::process::Stdio::inherit())
+                .status();
+            match status {
+                Ok(s) if s.success() => Ok(()),
+                Ok(s) => anyhow::bail!("MCP server exited with status: {}", s),
+                Err(e) => anyhow::bail!("Failed to start MCP server: {}. Is kodegraf-mcp in your PATH?", e),
+            }
         }
         Commands::Hook { event } => match event {
             HookEvent::PostToolUse => commands::hook::run_post_tool_use(),
