@@ -84,27 +84,18 @@ pub fn full_build(repo_root: &Path, config: &Config, store: &GraphStore) -> Resu
         }
 
         for edge in &result.edges {
-            let mut resolved_edge = edge.clone();
-
-            // Resolve import targets using filesystem probing
-            if edge.kind == crate::models::EdgeKind::ImportsFrom {
-                if let Some(resolved) = resolver.resolve(
-                    &edge.target_qualified,
-                    &rel_path,
-                    lang.name(),
-                ) {
-                    resolved_edge.target_qualified = resolved;
-                }
-            }
-
-            store.insert_edge(&resolved_edge)?;
+            store.insert_edge(edge)?;
             edges_created += 1;
         }
 
         files_parsed += 1;
     }
 
-    // Post-build: resolve import and call edges to actual file paths / qualified names
+    // Post-build: batch resolve import edges using filesystem probing.
+    // This is faster than per-edge resolution because the resolver caches results.
+    resolve_import_edges_batch(store, &mut resolver)?;
+
+    // Then resolve call edges and remaining imports using the graph
     let _resolved = resolve_edges(store)?;
 
     // Update metadata
@@ -273,6 +264,56 @@ pub fn incremental_update(
         nodes_created,
         edges_created,
     })
+}
+
+/// Batch resolve import edges using the filesystem resolver.
+/// Reads all unresolved import edges, resolves them, and updates in-place.
+fn resolve_import_edges_batch(store: &GraphStore, resolver: &mut ImportResolver) -> Result<usize> {
+    let conn = store.connection();
+    let mut resolved_count = 0;
+
+    // Get all import edges with their source file (needed for relative resolution)
+    let mut stmt = conn.prepare(
+        "SELECT e.id, e.source_qualified, e.target_qualified, n.language \
+         FROM edges e \
+         LEFT JOIN nodes n ON n.file_path = e.source_qualified AND n.kind = 'file' \
+         WHERE e.kind = 'imports_from' AND e.target_qualified NOT LIKE '%/%'"
+    )?;
+
+    let edges: Vec<(i64, String, String, Option<String>)> = stmt
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+
+    // Also get edges that have relative paths (./xxx, ../xxx) — these definitely need resolution
+    let mut stmt2 = conn.prepare(
+        "SELECT e.id, e.source_qualified, e.target_qualified, n.language \
+         FROM edges e \
+         LEFT JOIN nodes n ON n.file_path = e.source_qualified AND n.kind = 'file' \
+         WHERE e.kind = 'imports_from' AND (e.target_qualified LIKE './%' OR e.target_qualified LIKE '../%')"
+    )?;
+
+    let mut all_edges: Vec<(i64, String, String, Option<String>)> = stmt2
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+
+    all_edges.extend(edges);
+
+    for (id, source, target, lang) in &all_edges {
+        let language = lang.as_deref().unwrap_or("javascript");
+        if let Some(resolved) = resolver.resolve(target, source, language) {
+            conn.execute(
+                "UPDATE edges SET target_qualified = ?1 WHERE id = ?2",
+                rusqlite::params![resolved, id],
+            )?;
+            resolved_count += 1;
+        }
+    }
+
+    Ok(resolved_count)
 }
 
 /// Post-build step: resolve unresolved import and call edge targets to actual file paths
