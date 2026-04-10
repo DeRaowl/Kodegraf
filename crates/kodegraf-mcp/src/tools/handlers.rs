@@ -81,13 +81,16 @@ fn handle_find(arguments: &Value, state: &ServerState) -> Result<String> {
 }
 
 fn handle_deps(arguments: &Value, state: &ServerState) -> Result<String> {
-    let target = arguments
+    let target_raw = arguments
         .get("target")
         .and_then(|t| t.as_str())
         .ok_or_else(|| anyhow::anyhow!("Missing required parameter: target"))?;
 
     let store = state.store.lock().map_err(|e| anyhow::anyhow!("Lock error: {}", e))?;
-    let edges = store.get_edges_for(target)?;
+
+    // Resolve bare filenames to full paths (e.g., "authSlice.js" → "apps/percy/src/.../authSlice.js")
+    let target = resolve_target(target_raw, &store);
+    let edges = store.get_edges_for(&target)?;
 
     let imports: Vec<_> = edges
         .iter()
@@ -95,10 +98,10 @@ fn handle_deps(arguments: &Value, state: &ServerState) -> Result<String> {
         .collect();
 
     if imports.is_empty() {
-        return Ok(format!("{} has no tracked dependencies.", target));
+        return Ok(format!("{} has no tracked dependencies.", target_raw));
     }
 
-    let mut output = format!("Dependencies of {} ({}):\n", target, imports.len());
+    let mut output = format!("Dependencies of {} ({}):\n", target_raw, imports.len());
     for edge in &imports {
         output.push_str(&format!("  -> {}\n", edge.target_qualified));
     }
@@ -107,13 +110,16 @@ fn handle_deps(arguments: &Value, state: &ServerState) -> Result<String> {
 }
 
 fn handle_dependents(arguments: &Value, state: &ServerState) -> Result<String> {
-    let target = arguments
+    let target_raw = arguments
         .get("target")
         .and_then(|t| t.as_str())
         .ok_or_else(|| anyhow::anyhow!("Missing required parameter: target"))?;
 
     let store = state.store.lock().map_err(|e| anyhow::anyhow!("Lock error: {}", e))?;
-    let edges = store.get_edges_for(target)?;
+
+    // Resolve bare filenames to full paths
+    let target = resolve_target(target_raw, &store);
+    let edges = store.get_edges_for(&target)?;
 
     let dependents: Vec<_> = edges
         .iter()
@@ -121,10 +127,10 @@ fn handle_dependents(arguments: &Value, state: &ServerState) -> Result<String> {
         .collect();
 
     if dependents.is_empty() {
-        return Ok(format!("Nothing depends on {}.", target));
+        return Ok(format!("Nothing depends on {} (resolved to: {}).", target_raw, target));
     }
 
-    let mut output = format!("Dependents of {} ({}):\n", target, dependents.len());
+    let mut output = format!("Dependents of {} ({} files):\n", target_raw, dependents.len());
     for edge in &dependents {
         output.push_str(&format!("  <- {}\n", edge.source_qualified));
     }
@@ -343,4 +349,37 @@ fn handle_insights(_arguments: &Value, state: &ServerState) -> Result<String> {
     }
 
     Ok(output)
+}
+
+/// Resolve a bare filename or partial path to a full repo-relative file path.
+/// e.g., "usePermissions.js" → "apps/percy/src/common/hooks/usePermissions.js"
+/// If already a full path (contains /), return as-is.
+fn resolve_target(target: &str, store: &kodegraf_core::graph::GraphStore) -> String {
+    // If it already looks like a path, use it directly
+    if target.contains('/') {
+        return target.to_string();
+    }
+
+    // Search the graph for a file node matching this filename
+    let results = store.search_nodes(target, 5).unwrap_or_default();
+
+    // Prefer exact file name match
+    for node in &results {
+        if node.kind == kodegraf_core::models::NodeKind::File {
+            let file_name = node.file_path.rsplit('/').next().unwrap_or(&node.file_path);
+            if file_name == target {
+                return node.file_path.clone();
+            }
+        }
+    }
+
+    // Fallback: any file whose path ends with the target
+    for node in &results {
+        if node.kind == kodegraf_core::models::NodeKind::File && node.file_path.ends_with(target) {
+            return node.file_path.clone();
+        }
+    }
+
+    // No match found — return as-is
+    target.to_string()
 }

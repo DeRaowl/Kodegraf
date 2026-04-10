@@ -38,16 +38,37 @@ pub fn walk_files(repo_root: &Path, config: &Config) -> Result<Vec<PathBuf>> {
             continue;
         }
 
-        // Check exclude patterns
         let rel_path = path.strip_prefix(repo_root).unwrap_or(path);
         let rel_str = rel_path.to_string_lossy();
 
+        // Check exclude patterns
         let excluded = config.scan.exclude.iter().any(|pattern| {
             rel_str.contains(pattern)
         });
-
         if excluded {
             continue;
+        }
+
+        // Check include patterns — if any are specified, file must match at least one
+        if !config.scan.include.is_empty()
+            && !config.scan.include.iter().any(|p| p == "**/*")
+        {
+            let matches_include = config.scan.include.iter().any(|pattern| {
+                // Simple glob matching: "apps/percy/**/*" matches "apps/percy/src/App.jsx"
+                if let Some(prefix) = pattern.strip_suffix("/**/*") {
+                    rel_str.starts_with(prefix)
+                } else if let Some(prefix) = pattern.strip_suffix("/**") {
+                    rel_str.starts_with(prefix)
+                } else if let Some(prefix) = pattern.strip_suffix("/*") {
+                    rel_str.starts_with(prefix)
+                        && !rel_str[prefix.len() + 1..].contains('/')
+                } else {
+                    rel_str.as_ref() == pattern
+                }
+            });
+            if !matches_include {
+                continue;
+            }
         }
 
         files.push(path.to_path_buf());
