@@ -24,6 +24,11 @@ impl Check for ExportExistsCheck {
 
             // Detect destructured imports: import { X, Y } from './module'
             if let Some((names, module)) = extract_named_imports(trimmed) {
+                // Skip external/npm package imports — we don't have their export graph
+                if is_external_module(&module) {
+                    continue;
+                }
+
                 // Get all symbols defined in the target module
                 let module_symbols = get_module_exports(store, &module);
 
@@ -94,6 +99,22 @@ fn extract_named_imports(line: &str) -> Option<(Vec<String>, String)> {
     }
 
     None
+}
+
+fn is_external_module(module: &str) -> bool {
+    // Relative paths are internal
+    if module.starts_with('.') || module.starts_with('/') {
+        return false;
+    }
+    // Scoped npm packages
+    if module.starts_with('@') {
+        return true;
+    }
+    // Bare names without path separators are external (react, lodash, etc.)
+    if !module.contains('/') {
+        return true;
+    }
+    false
 }
 
 fn get_module_exports(store: &GraphStore, module: &str) -> Vec<String> {

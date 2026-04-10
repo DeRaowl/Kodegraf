@@ -51,6 +51,7 @@ pub fn extract_file(
     let function_types = node_types::function_types(lang);
     let import_types = node_types::import_types(lang);
     let call_types = node_types::call_types(lang);
+    let constant_types = node_types::constant_types(lang);
 
     walk_node(
         tree.root_node(),
@@ -61,6 +62,7 @@ pub fn extract_file(
         function_types,
         import_types,
         call_types,
+        constant_types,
         &mut nodes,
         &mut edges,
         None, // parent class name
@@ -82,6 +84,7 @@ fn walk_node(
     function_types: &[&str],
     import_types: &[&str],
     call_types: &[&str],
+    constant_types: &[&str],
     nodes: &mut Vec<GraphNode>,
     edges: &mut Vec<GraphEdge>,
     parent_class: Option<&str>,
@@ -142,6 +145,7 @@ fn walk_node(
                 walk_node(
                     child, file_path, source, lang,
                     class_types, function_types, import_types, call_types,
+                    constant_types,
                     nodes, edges, Some(&name),
                 );
             }
@@ -227,14 +231,107 @@ fn walk_node(
         }
     }
 
+    // Extract top-level constants/variables (e.g., `export const X = createSlice(...)`)
+    if constant_types.contains(&kind_str) && parent_class.is_none() {
+        // For export_statement, look inside for the declaration
+        // For lexical/variable declarations, extract the variable name
+        extract_constants_from_node(&node, file_path, source, lang, nodes, edges);
+    }
+
     // Recurse into children
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
         walk_node(
             child, file_path, source, lang,
             class_types, function_types, import_types, call_types,
+            constant_types,
             nodes, edges, parent_class,
         );
+    }
+}
+
+/// Extract constant/variable declarations as Constant nodes.
+/// Handles: export const X = ..., const X = ..., let X = ...
+fn extract_constants_from_node(
+    node: &Node,
+    file_path: &str,
+    source: &str,
+    _lang: SupportedLanguage,
+    nodes: &mut Vec<GraphNode>,
+    edges: &mut Vec<GraphEdge>,
+) {
+    // For export_statement, look inside for declarations
+    let decl_node = if node.kind() == "export_statement" {
+        // Find the declaration child
+        let mut cursor = node.walk();
+        let mut found = None;
+        for child in node.children(&mut cursor) {
+            if child.kind() == "lexical_declaration" || child.kind() == "variable_declaration" {
+                found = Some(child);
+                break;
+            }
+        }
+        found
+    } else {
+        Some(*node)
+    };
+
+    let decl = match decl_node {
+        Some(d) => d,
+        None => return,
+    };
+
+    // Walk variable declarators inside the declaration
+    let mut cursor = decl.walk();
+    for child in decl.children(&mut cursor) {
+        if child.kind() == "variable_declarator" {
+            if let Some(name_node) = child.child_by_field_name("name") {
+                let name = match name_node.utf8_text(source.as_bytes()) {
+                    Ok(n) => n.to_string(),
+                    Err(_) => continue,
+                };
+
+                // Skip common uninteresting names
+                if name.len() <= 1 || name == "module" || name == "exports" {
+                    continue;
+                }
+
+                let qualified = make_qualified_name(file_path, &name, None);
+
+                // Check if this node already exists (might have been captured as a function)
+                if nodes.iter().any(|n| n.qualified_name == qualified) {
+                    continue;
+                }
+
+                nodes.push(GraphNode {
+                    id: 0,
+                    kind: NodeKind::Constant,
+                    name: name.clone(),
+                    qualified_name: qualified.clone(),
+                    file_path: file_path.to_string(),
+                    line_start: Some(child.start_position().row as i64 + 1),
+                    line_end: Some(child.end_position().row as i64 + 1),
+                    language: None,
+                    parent_name: None,
+                    params: None,
+                    return_type: None,
+                    is_test: false,
+                    file_hash: None,
+                    signature: None,
+                    extra: None,
+                });
+
+                edges.push(GraphEdge {
+                    id: 0,
+                    kind: EdgeKind::Contains,
+                    source_qualified: file_path.to_string(),
+                    target_qualified: qualified,
+                    file_path: Some(file_path.to_string()),
+                    line: Some(child.start_position().row as i64 + 1),
+                    extra: None,
+                });
+            }
+        }
     }
 }
 

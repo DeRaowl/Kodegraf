@@ -107,7 +107,8 @@ fn extract_function_calls(line: &str) -> Vec<String> {
 }
 
 fn is_builtin(name: &str) -> bool {
-    matches!(
+    // Language keywords and constructs
+    if matches!(
         name,
         "print" | "println" | "console" | "log" | "require" | "import"
             | "if" | "for" | "while" | "switch" | "match" | "return"
@@ -116,6 +117,30 @@ fn is_builtin(name: &str) -> bool {
             | "str" | "int" | "float" | "bool" | "list" | "dict" | "set" | "tuple"
             | "Some" | "None" | "Ok" | "Err" | "Vec" | "Box" | "Arc" | "Rc"
             | "String" | "HashMap" | "HashSet" | "format" | "panic" | "assert"
+    ) {
+        return true;
+    }
+
+    // React hooks and common library functions — these come from npm packages,
+    // not the user's codebase
+    if name.starts_with("use") && name.len() > 3 && name.chars().nth(3).map_or(false, |c| c.is_uppercase()) {
+        // React hooks pattern: useState, useEffect, useCallback, useDispatch, useSelector, etc.
+        return true;
+    }
+
+    // Common JS/TS standard library and framework functions
+    matches!(
+        name,
+        "setTimeout" | "setInterval" | "clearTimeout" | "clearInterval"
+            | "Promise" | "fetch" | "JSON" | "Math" | "Date" | "Error" | "Map" | "Set"
+            | "Array" | "Object" | "Number" | "Boolean" | "RegExp" | "Symbol"
+            | "parseInt" | "parseFloat" | "isNaN" | "isFinite" | "encodeURIComponent"
+            | "decodeURIComponent" | "encodeURI" | "decodeURI"
+            | "describe" | "it" | "test" | "expect" | "beforeEach" | "afterEach"
+            | "beforeAll" | "afterAll" | "vi" | "jest" | "mock" | "fn"
+            | "dispatch" | "navigate" | "render" | "screen" | "fireEvent" | "waitFor"
+            | "createElement" | "createContext" | "forwardRef" | "memo" | "lazy"
+            | "createSlice" | "createAsyncThunk" | "createApi" | "configureStore"
     )
 }
 

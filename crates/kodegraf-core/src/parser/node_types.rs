@@ -101,3 +101,21 @@ pub fn call_types(lang: SupportedLanguage) -> &'static [&'static str] {
         SupportedLanguage::Solidity => &["call_expression"],
     }
 }
+
+/// Node types that represent exported constants/variables.
+/// These are critical for JS/TS where createSlice, createAsyncThunk, etc.
+/// produce top-level named exports.
+pub fn constant_types(lang: SupportedLanguage) -> &'static [&'static str] {
+    match lang {
+        SupportedLanguage::JavaScript | SupportedLanguage::TypeScript | SupportedLanguage::Tsx => {
+            &["lexical_declaration", "variable_declaration", "export_statement"]
+        }
+        SupportedLanguage::Python => &["assignment", "expression_statement"],
+        SupportedLanguage::Rust => &["const_item", "static_item"],
+        SupportedLanguage::Go => &["const_declaration", "var_declaration"],
+        SupportedLanguage::Java => &["field_declaration"],
+        SupportedLanguage::Ruby => &["assignment"],
+        SupportedLanguage::CSharp => &["field_declaration"],
+        _ => &[],
+    }
+}

@@ -149,9 +149,36 @@ fn extract_ruby_require(line: &str) -> Option<String> {
 
 fn is_external_import(path: &str) -> bool {
     // Relative imports start with . or /
-    // Node modules don't start with . or /
-    !path.starts_with('.') && !path.starts_with('/') && !path.contains("::")
-        && !path.contains('/')
+    if path.starts_with('.') || path.starts_with('/') {
+        return false;
+    }
+    // Rust use paths contain ::
+    if path.contains("::") {
+        return false;
+    }
+    // Scoped npm packages: @scope/package
+    if path.starts_with('@') {
+        return true;
+    }
+    // Known external packages (common libraries)
+    let bare_name = path.split('/').next().unwrap_or(path);
+    matches!(bare_name,
+        "react" | "react-dom" | "react-redux" | "react-router" | "react-router-dom"
+        | "redux" | "next" | "vue" | "svelte" | "angular"
+        | "express" | "koa" | "fastify" | "hapi"
+        | "lodash" | "underscore" | "ramda" | "rxjs"
+        | "axios" | "node-fetch" | "got" | "superagent"
+        | "jest" | "mocha" | "vitest" | "chai" | "sinon"
+        | "fs" | "path" | "os" | "http" | "https" | "url" | "util" | "crypto" | "stream"
+        | "child_process" | "events" | "buffer" | "assert" | "querystring"
+        | "prop-types" | "classnames" | "clsx" | "uuid" | "moment" | "dayjs" | "date-fns"
+        | "msw" | "nock" | "supertest" | "prettier" | "eslint"
+        | "webpack" | "vite" | "rollup" | "esbuild" | "tsup" | "turbo"
+        | "typescript" | "tslib" | "core-js"
+    )
+    // Also treat anything that doesn't look like a relative path as external
+    // if it has no directory separators and isn't a known project file pattern
+    || (!path.contains('/') && !path.ends_with(".js") && !path.ends_with(".ts"))
 }
 
 fn get_file_nodes(store: &GraphStore) -> Vec<String> {

@@ -87,6 +87,9 @@ pub fn full_build(repo_root: &Path, config: &Config, store: &GraphStore) -> Resu
         files_parsed += 1;
     }
 
+    // Post-build: resolve import and call edges to actual file paths / qualified names
+    let resolved = resolve_edges(store)?;
+
     // Update metadata
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -253,6 +256,196 @@ pub fn incremental_update(
         nodes_created,
         edges_created,
     })
+}
+
+/// Post-build step: resolve unresolved import and call edge targets to actual file paths
+/// and qualified names in the graph. This is critical for deps/dependents/impact to work.
+fn resolve_edges(store: &GraphStore) -> Result<usize> {
+    let conn = store.connection();
+
+    // Build a lookup of all known file paths (without extensions for flexible matching)
+    let mut file_paths: Vec<String> = Vec::new();
+    {
+        let mut stmt = conn.prepare("SELECT file_path FROM nodes WHERE kind = 'file'")?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        for row in rows {
+            file_paths.push(row?);
+        }
+    }
+
+    // Build a map: stem (without extension) → full file path
+    // Also map: bare name → full path for direct lookups
+    let mut stem_to_path: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    for fp in &file_paths {
+        // Strip extension: "apps/percy/src/App.jsx" → "apps/percy/src/App"
+        let stem = strip_extensions(fp);
+        stem_to_path.insert(stem.clone(), fp.clone());
+
+        // Also map the basename without extension: "App" → full path (last one wins for conflicts)
+        if let Some(basename) = stem.rsplit('/').next() {
+            stem_to_path.entry(basename.to_string()).or_insert_with(|| fp.clone());
+        }
+    }
+
+    // Build a map: function name → qualified_name for call resolution
+    let mut fn_name_to_qn: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    {
+        let mut stmt = conn.prepare("SELECT name, qualified_name FROM nodes WHERE kind IN ('function', 'class')")?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        for row in rows {
+            let (name, qn) = row?;
+            fn_name_to_qn.entry(name).or_insert(qn);
+        }
+    }
+
+    // Resolve import edges: target_qualified from raw import string → actual file path
+    let mut resolved_count = 0;
+    {
+        let mut stmt = conn.prepare(
+            "SELECT id, source_qualified, target_qualified, file_path FROM edges WHERE kind = 'imports_from'"
+        )?;
+        let edges: Vec<(i64, String, String, Option<String>)> = stmt
+            .query_map([], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+
+        for (id, source, target, _edge_file) in &edges {
+            if let Some(resolved) = resolve_import_path(source, target, &stem_to_path) {
+                conn.execute(
+                    "UPDATE edges SET target_qualified = ?1 WHERE id = ?2",
+                    rusqlite::params![resolved, id],
+                )?;
+                resolved_count += 1;
+            }
+        }
+    }
+
+    // Resolve call edges: target_qualified from bare function name → qualified_name
+    {
+        let mut stmt = conn.prepare(
+            "SELECT id, target_qualified FROM edges WHERE kind = 'calls'"
+        )?;
+        let edges: Vec<(i64, String)> = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+
+        for (id, target) in &edges {
+            // Skip already qualified targets (contain "::")
+            if target.contains("::") {
+                continue;
+            }
+
+            // Try to resolve bare name or dotted name to a qualified name
+            let bare_name = target.split('.').next().unwrap_or(target);
+            if let Some(qn) = fn_name_to_qn.get(bare_name) {
+                conn.execute(
+                    "UPDATE edges SET target_qualified = ?1 WHERE id = ?2",
+                    rusqlite::params![qn, id],
+                )?;
+                resolved_count += 1;
+            }
+        }
+    }
+
+    Ok(resolved_count)
+}
+
+/// Resolve a raw import string to an actual file path in the graph.
+fn resolve_import_path(
+    source_file: &str,
+    import_path: &str,
+    stem_to_path: &std::collections::HashMap<String, String>,
+) -> Option<String> {
+    // Skip external/node_modules imports
+    if !import_path.starts_with('.') && !import_path.starts_with('/') {
+        // Scoped packages (@scope/pkg) are always external
+        if import_path.starts_with('@') {
+            return None;
+        }
+
+        // Bare names without / are likely npm packages (react, lodash, etc.)
+        // Only try to resolve if it contains a / (project-relative path like "common/hooks/useX")
+        if !import_path.contains('/') {
+            return None;
+        }
+
+        // Project-relative path: try relative to the source file's app root FIRST
+        // This avoids resolving to mock files in other apps
+        if let Some(src_idx) = source_file.find("/src/") {
+            let app_src = &source_file[..src_idx + 5];
+            let candidate = format!("{}{}", app_src, import_path);
+            if let Some(resolved) = stem_to_path.get(&candidate) {
+                return Some(resolved.clone());
+            }
+            // Also try index file
+            let index_candidate = format!("{}{}/index", app_src, import_path);
+            if let Some(resolved) = stem_to_path.get(&index_candidate) {
+                return Some(resolved.clone());
+            }
+        }
+
+        // Try exact match as a full path stem
+        if let Some(resolved) = stem_to_path.get(import_path) {
+            // Only accept if it's not a mock/test file (avoid resolving to test mocks)
+            if !resolved.contains("/mock") && !resolved.contains("/test-kit/") && !resolved.contains("__mocks__") {
+                return Some(resolved.clone());
+            }
+        }
+
+        return None;
+    }
+
+    // Relative import: resolve relative to the source file's directory
+    let source_dir = if let Some(idx) = source_file.rfind('/') {
+        &source_file[..idx]
+    } else {
+        "."
+    };
+
+    // Normalize the relative path
+    let resolved = normalize_path(source_dir, import_path);
+
+    // Try exact match, then with common extensions
+    if let Some(path) = stem_to_path.get(&resolved) {
+        return Some(path.clone());
+    }
+
+    // Try as an index file: "./components" → "apps/percy/src/components/index"
+    let index_candidate = format!("{}/index", resolved);
+    if let Some(path) = stem_to_path.get(&index_candidate) {
+        return Some(path.clone());
+    }
+
+    None
+}
+
+/// Normalize a relative path: resolve ".." and "." segments.
+fn normalize_path(base_dir: &str, relative: &str) -> String {
+    let mut parts: Vec<&str> = base_dir.split('/').collect();
+
+    for segment in relative.split('/') {
+        match segment {
+            "." | "" => {}
+            ".." => { parts.pop(); }
+            other => parts.push(other),
+        }
+    }
+
+    parts.join("/")
+}
+
+/// Strip file extensions (handles .ts, .tsx, .js, .jsx, .py, .rb, etc.)
+fn strip_extensions(path: &str) -> String {
+    let extensions = [".tsx", ".jsx", ".ts", ".js", ".mjs", ".cjs", ".py", ".rb", ".go", ".rs", ".java", ".scala", ".cs", ".cpp", ".c", ".h"];
+    for ext in &extensions {
+        if path.ends_with(ext) {
+            return path[..path.len() - ext.len()].to_string();
+        }
+    }
+    path.to_string()
 }
 
 /// Get the current git branch and short SHA.
