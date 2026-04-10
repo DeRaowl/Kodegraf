@@ -6,6 +6,7 @@ use crate::config::Config;
 use crate::graph::GraphStore;
 use crate::parser::extractor::extract_file;
 use crate::parser::languages::{language_for_extension, parse_source};
+use crate::resolver::ImportResolver;
 use crate::walker::walk_files;
 
 /// Result of a full or incremental build.
@@ -25,6 +26,9 @@ pub fn full_build(repo_root: &Path, config: &Config, store: &GraphStore) -> Resu
     let mut files_skipped = 0;
     let mut nodes_created = 0;
     let mut edges_created = 0;
+
+    // Filesystem-based import resolver — resolves during extraction, not post-build
+    let mut resolver = ImportResolver::new(repo_root);
 
     store.begin_transaction()?;
 
@@ -80,7 +84,20 @@ pub fn full_build(repo_root: &Path, config: &Config, store: &GraphStore) -> Resu
         }
 
         for edge in &result.edges {
-            store.insert_edge(edge)?;
+            let mut resolved_edge = edge.clone();
+
+            // Resolve import targets using filesystem probing
+            if edge.kind == crate::models::EdgeKind::ImportsFrom {
+                if let Some(resolved) = resolver.resolve(
+                    &edge.target_qualified,
+                    &rel_path,
+                    lang.name(),
+                ) {
+                    resolved_edge.target_qualified = resolved;
+                }
+            }
+
+            store.insert_edge(&resolved_edge)?;
             edges_created += 1;
         }
 
@@ -88,7 +105,7 @@ pub fn full_build(repo_root: &Path, config: &Config, store: &GraphStore) -> Resu
     }
 
     // Post-build: resolve import and call edges to actual file paths / qualified names
-    let resolved = resolve_edges(store)?;
+    let _resolved = resolve_edges(store)?;
 
     // Update metadata
     let now = std::time::SystemTime::now()

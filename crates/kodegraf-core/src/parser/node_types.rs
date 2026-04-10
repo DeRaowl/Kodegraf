@@ -57,7 +57,7 @@ pub fn import_types(lang: SupportedLanguage) -> &'static [&'static str] {
     match lang {
         SupportedLanguage::Python => &["import_statement", "import_from_statement"],
         SupportedLanguage::JavaScript | SupportedLanguage::TypeScript | SupportedLanguage::Tsx => {
-            &["import_statement", "import_specifier"]
+            &["import_statement"]
         }
         SupportedLanguage::Go => &["import_declaration"],
         SupportedLanguage::Rust => &["use_declaration"],

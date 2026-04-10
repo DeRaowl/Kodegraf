@@ -250,8 +250,13 @@ fn walk_node(
     }
 }
 
-/// Extract constant/variable declarations as Constant nodes.
-/// Handles: export const X = ..., const X = ..., let X = ...
+/// Arrow function value types in JS/TS AST.
+const JS_FUNC_VALUE_TYPES: &[&str] = &["arrow_function", "function_expression", "function"];
+
+/// Extract variable declarations. If the value is an arrow function or function expression,
+/// create a Function node. Otherwise create a Constant node.
+/// This handles the critical `const Component = () => {}` pattern that covers 80%+ of React code.
+/// Ported from code-review-graph's `_extract_js_var_functions`.
 fn extract_constants_from_node(
     node: &Node,
     file_path: &str,
@@ -262,7 +267,6 @@ fn extract_constants_from_node(
 ) {
     // For export_statement, look inside for declarations
     let decl_node = if node.kind() == "export_statement" {
-        // Find the declaration child
         let mut cursor = node.walk();
         let mut found = None;
         for child in node.children(&mut cursor) {
@@ -281,57 +285,92 @@ fn extract_constants_from_node(
         None => return,
     };
 
-    // Walk variable declarators inside the declaration
     let mut cursor = decl.walk();
     for child in decl.children(&mut cursor) {
-        if child.kind() == "variable_declarator" {
-            if let Some(name_node) = child.child_by_field_name("name") {
-                let name = match name_node.utf8_text(source.as_bytes()) {
-                    Ok(n) => n.to_string(),
-                    Err(_) => continue,
-                };
-
-                // Skip common uninteresting names
-                if name.len() <= 1 || name == "module" || name == "exports" {
-                    continue;
-                }
-
-                let qualified = make_qualified_name(file_path, &name, None);
-
-                // Check if this node already exists (might have been captured as a function)
-                if nodes.iter().any(|n| n.qualified_name == qualified) {
-                    continue;
-                }
-
-                nodes.push(GraphNode {
-                    id: 0,
-                    kind: NodeKind::Constant,
-                    name: name.clone(),
-                    qualified_name: qualified.clone(),
-                    file_path: file_path.to_string(),
-                    line_start: Some(child.start_position().row as i64 + 1),
-                    line_end: Some(child.end_position().row as i64 + 1),
-                    language: None,
-                    parent_name: None,
-                    params: None,
-                    return_type: None,
-                    is_test: false,
-                    file_hash: None,
-                    signature: None,
-                    extra: None,
-                });
-
-                edges.push(GraphEdge {
-                    id: 0,
-                    kind: EdgeKind::Contains,
-                    source_qualified: file_path.to_string(),
-                    target_qualified: qualified,
-                    file_path: Some(file_path.to_string()),
-                    line: Some(child.start_position().row as i64 + 1),
-                    extra: None,
-                });
-            }
+        if child.kind() != "variable_declarator" {
+            continue;
         }
+
+        let name_node = match child.child_by_field_name("name") {
+            Some(n) => n,
+            None => continue,
+        };
+
+        let name = match name_node.utf8_text(source.as_bytes()) {
+            Ok(n) => n.to_string(),
+            Err(_) => continue,
+        };
+
+        if name.len() <= 1 || name == "module" || name == "exports" {
+            continue;
+        }
+
+        let qualified = make_qualified_name(file_path, &name, None);
+
+        // Skip if already extracted
+        if nodes.iter().any(|n| n.qualified_name == qualified) {
+            continue;
+        }
+
+        // Check if the value is an arrow function or function expression
+        let value_node = child.child_by_field_name("value");
+        let is_function = value_node.map_or(false, |v| {
+            JS_FUNC_VALUE_TYPES.contains(&v.kind())
+                // Also handle: const foo = React.memo(() => {}) and createAsyncThunk(...)
+                || v.kind() == "call_expression"
+                    && v.child(0).map_or(false, |callee| {
+                        let callee_text = callee.utf8_text(source.as_bytes()).unwrap_or("");
+                        callee_text.starts_with("React.memo")
+                            || callee_text.starts_with("React.forwardRef")
+                            || callee_text.starts_with("React.lazy")
+                            || callee_text == "memo"
+                            || callee_text == "forwardRef"
+                            || callee_text == "lazy"
+                            || callee_text == "createAsyncThunk"
+                            || callee_text == "createSlice"
+                            || callee_text == "createApi"
+                            || callee_text == "createContext"
+                            || callee_text == "createSelector"
+                    })
+        });
+
+        let (node_kind, params, return_type, signature) = if is_function {
+            let func_node = value_node.unwrap();
+            let params = extract_params(&func_node, source);
+            let return_type = extract_return_type(&func_node, source);
+            let sig = make_signature(&name, &params, &return_type);
+            (NodeKind::Function, params, return_type, Some(sig))
+        } else {
+            (NodeKind::Constant, None, None, None)
+        };
+
+        nodes.push(GraphNode {
+            id: 0,
+            kind: node_kind,
+            name: name.clone(),
+            qualified_name: qualified.clone(),
+            file_path: file_path.to_string(),
+            line_start: Some(child.start_position().row as i64 + 1),
+            line_end: Some(child.end_position().row as i64 + 1),
+            language: None,
+            parent_name: None,
+            params,
+            return_type,
+            is_test: is_test_name(&name),
+            file_hash: None,
+            signature,
+            extra: None,
+        });
+
+        edges.push(GraphEdge {
+            id: 0,
+            kind: EdgeKind::Contains,
+            source_qualified: file_path.to_string(),
+            target_qualified: qualified,
+            file_path: Some(file_path.to_string()),
+            line: Some(child.start_position().row as i64 + 1),
+            extra: None,
+        });
     }
 }
 
