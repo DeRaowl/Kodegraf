@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use sha2::{Digest, Sha256};
 use tree_sitter::{Node, Tree};
 
@@ -13,6 +15,10 @@ pub struct ExtractionResult {
     pub edges: Vec<GraphEdge>,
     pub file_hash: String,
 }
+
+/// Import map: maps local imported names to their source module paths.
+/// e.g., { "useDispatch" → "react-redux", "authSlice" → "./slices/authSlice" }
+type ImportMap = HashMap<String, String>;
 
 /// Extract structural nodes and edges from a parsed file.
 pub fn extract_file(
@@ -46,6 +52,11 @@ pub fn extract_file(
         extra: None,
     });
 
+    // Phase 1: Pre-scan to collect import map and defined names
+    // Ported from code-review-graph's _collect_file_scope
+    let import_map = collect_import_map(tree.root_node(), source_str, lang);
+    let mut defined_names: HashSet<String> = HashSet::new();
+
     // Walk the AST and extract structure
     let class_types = node_types::class_types(lang);
     let function_types = node_types::function_types(lang);
@@ -67,6 +78,22 @@ pub fn extract_file(
         &mut edges,
         None, // parent class name
     );
+
+    // Collect defined names from extracted nodes
+    for node in &nodes {
+        if node.kind != NodeKind::File {
+            defined_names.insert(node.name.clone());
+        }
+    }
+
+    // Phase 2: Resolve call targets using import map + defined names
+    // Ported from code-review-graph's _resolve_call_targets
+    resolve_call_targets(&mut edges, file_path, &import_map, &defined_names);
+
+    // Phase 3: Generate TESTED_BY edges if this is a test file
+    if is_test_file(file_path) {
+        generate_tested_by_edges(&mut edges, &defined_names);
+    }
 
     ExtractionResult {
         nodes,
@@ -296,6 +323,18 @@ fn extract_constants_from_node(
             None => continue,
         };
 
+        // Handle destructured exports: const { A, B, C } = someObject
+        // These are common with RTK Query: const { useXQuery, useYMutation } = api
+        if name_node.kind() == "object_pattern" {
+            extract_destructured_names(&name_node, &child, file_path, source, nodes, edges);
+            continue;
+        }
+
+        // Handle array destructuring: const [a, b] = something
+        if name_node.kind() == "array_pattern" {
+            continue; // Skip array destructuring for now
+        }
+
         let name = match name_node.utf8_text(source.as_bytes()) {
             Ok(n) => n.to_string(),
             Err(_) => continue,
@@ -372,6 +411,308 @@ fn extract_constants_from_node(
             extra: None,
         });
     }
+}
+
+/// Extract names from destructured assignment: const { A, B } = X
+/// Creates Constant nodes for each destructured name.
+/// Critical for RTK Query: const { useXQuery, useYMutation } = createApi(...)
+fn extract_destructured_names(
+    pattern: &Node,
+    declarator: &Node,
+    file_path: &str,
+    source: &str,
+    nodes: &mut Vec<GraphNode>,
+    edges: &mut Vec<GraphEdge>,
+) {
+    let mut cursor = pattern.walk();
+    for child in pattern.children(&mut cursor) {
+        // shorthand_property_identifier_pattern: { A } or property identifier
+        let name = match child.kind() {
+            "shorthand_property_identifier_pattern" | "shorthand_property_identifier" => {
+                child.utf8_text(source.as_bytes()).ok().map(|s| s.to_string())
+            }
+            "pair_pattern" => {
+                // { A: B } — extract B (the local name)
+                child.child_by_field_name("value")
+                    .and_then(|v| v.utf8_text(source.as_bytes()).ok())
+                    .map(|s| s.to_string())
+            }
+            _ => None,
+        };
+
+        if let Some(name) = name {
+            if name.len() <= 1 {
+                continue;
+            }
+            let qualified = make_qualified_name(file_path, &name, None);
+            if nodes.iter().any(|n| n.qualified_name == qualified) {
+                continue;
+            }
+
+            // Destructured exports are typically Functions (hooks) or Constants
+            let kind = if name.starts_with("use") && name.len() > 3
+                && name.chars().nth(3).map_or(false, |c| c.is_uppercase())
+            {
+                NodeKind::Function // React hooks / RTK Query hooks
+            } else {
+                NodeKind::Constant
+            };
+
+            nodes.push(GraphNode {
+                id: 0,
+                kind,
+                name: name.clone(),
+                qualified_name: qualified.clone(),
+                file_path: file_path.to_string(),
+                line_start: Some(declarator.start_position().row as i64 + 1),
+                line_end: Some(declarator.end_position().row as i64 + 1),
+                language: None,
+                parent_name: None,
+                params: None,
+                return_type: None,
+                is_test: false,
+                file_hash: None,
+                signature: None,
+                extra: None,
+            });
+
+            edges.push(GraphEdge {
+                id: 0,
+                kind: EdgeKind::Contains,
+                source_qualified: file_path.to_string(),
+                target_qualified: qualified,
+                file_path: Some(file_path.to_string()),
+                line: Some(declarator.start_position().row as i64 + 1),
+                extra: None,
+            });
+        }
+    }
+}
+
+// --- Pre-scan and post-resolve (ported from code-review-graph) ---
+
+/// Pre-scan top-level AST to collect import map: {local_name → module_path}.
+/// Ported from code-review-graph's `_collect_file_scope`.
+fn collect_import_map(root: Node, source: &str, lang: SupportedLanguage) -> ImportMap {
+    let mut import_map = ImportMap::new();
+
+    let mut cursor = root.walk();
+    for child in root.children(&mut cursor) {
+        let kind = child.kind();
+
+        // Handle export statements wrapping imports, and direct import statements
+        let is_import = kind == "import_statement" || kind == "import_from_statement";
+        let is_export_with_import = kind == "export_statement" && {
+            let mut found = false;
+            let mut ec = child.walk();
+            for sub in child.children(&mut ec) {
+                if sub.kind() == "import_statement" { found = true; break; }
+            }
+            found
+        };
+
+        if !is_import && !is_export_with_import {
+            continue;
+        }
+
+        // For exports wrapping imports, find the import child
+        let target = if kind == "export_statement" {
+            let mut ec2 = child.walk();
+            let mut import_child = None;
+            for sub in child.children(&mut ec2) {
+                if sub.kind() == "import_statement" { import_child = Some(sub); break; }
+            }
+            match import_child {
+                Some(ic) => ic,
+                None => continue,
+            }
+        } else {
+            child
+        };
+
+        // Extract module path
+        let module = extract_import_module(&target, source, lang);
+        let module_path = match module {
+            Some(m) => m,
+            None => continue,
+        };
+
+        // Extract imported names
+        match lang {
+            SupportedLanguage::Python => {
+                // from X import A, B / from X import A as B
+                collect_python_import_names(&target, source, &module_path, &mut import_map);
+            }
+            SupportedLanguage::JavaScript | SupportedLanguage::TypeScript | SupportedLanguage::Tsx => {
+                collect_js_import_names(&target, source, &module_path, &mut import_map);
+            }
+            _ => {
+                // For other languages, try generic name extraction
+                if let Some(name) = extract_name(&target, source, lang) {
+                    import_map.insert(name, module_path);
+                }
+            }
+        }
+    }
+
+    import_map
+}
+
+/// Collect Python import names: from X import A, B as C → {A: X, C: X}
+fn collect_python_import_names(node: &Node, source: &str, module: &str, map: &mut ImportMap) {
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        if child.kind() == "dotted_name" || child.kind() == "aliased_import" {
+            // aliased: from X import A as B → name is B
+            if child.kind() == "aliased_import" {
+                if let Some(alias) = child.child_by_field_name("alias") {
+                    if let Ok(name) = alias.utf8_text(source.as_bytes()) {
+                        map.insert(name.to_string(), module.to_string());
+                    }
+                }
+            } else if let Ok(name) = child.utf8_text(source.as_bytes()) {
+                map.insert(name.to_string(), module.to_string());
+            }
+        }
+        // Plain identifier in import list
+        if child.kind() == "identifier" {
+            if let Ok(name) = child.utf8_text(source.as_bytes()) {
+                map.insert(name.to_string(), module.to_string());
+            }
+        }
+    }
+}
+
+/// Collect JS/TS import names: import { A, B as C } from './x' → {A: './x', C: './x'}
+/// Also handles: import Foo from './x' → {Foo: './x'} (default import)
+fn collect_js_import_names(node: &Node, source: &str, module: &str, map: &mut ImportMap) {
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        match child.kind() {
+            "import_clause" => {
+                // Walk inside import_clause for named and default imports
+                let mut inner = child.walk();
+                for sub in child.children(&mut inner) {
+                    match sub.kind() {
+                        "identifier" => {
+                            // Default import: import Foo from './x'
+                            if let Ok(name) = sub.utf8_text(source.as_bytes()) {
+                                map.insert(name.to_string(), module.to_string());
+                            }
+                        }
+                        "named_imports" => {
+                            collect_js_named_imports(&sub, source, module, map);
+                        }
+                        "namespace_import" => {
+                            // import * as Foo from './x'
+                            if let Some(name_node) = sub.child_by_field_name("name") {
+                                if let Ok(name) = name_node.utf8_text(source.as_bytes()) {
+                                    map.insert(name.to_string(), module.to_string());
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            "named_imports" => {
+                collect_js_named_imports(&child, source, module, map);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Collect names from { A, B as C } in JS/TS imports.
+fn collect_js_named_imports(node: &Node, source: &str, module: &str, map: &mut ImportMap) {
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        if child.kind() == "import_specifier" {
+            // Check for alias: import { A as B } → local name is B
+            let local_name = child.child_by_field_name("alias")
+                .or_else(|| child.child_by_field_name("name"))
+                .and_then(|n| n.utf8_text(source.as_bytes()).ok())
+                .map(|s| s.to_string());
+
+            if let Some(name) = local_name {
+                map.insert(name, module.to_string());
+            }
+        }
+    }
+}
+
+/// Post-extraction: resolve bare call targets using import map and defined names.
+/// Ported from code-review-graph's `_resolve_call_targets`.
+fn resolve_call_targets(
+    edges: &mut Vec<GraphEdge>,
+    file_path: &str,
+    import_map: &ImportMap,
+    defined_names: &HashSet<String>,
+) {
+    // Build symbol table: name → qualified_name for locally defined symbols
+    // (These are already qualified from the extraction phase)
+
+    for edge in edges.iter_mut() {
+        if edge.kind != EdgeKind::Calls {
+            continue;
+        }
+
+        // Skip already-qualified targets (contain "::")
+        if edge.target_qualified.contains("::") {
+            continue;
+        }
+
+        let bare_name = edge.target_qualified.split('.').next()
+            .unwrap_or(&edge.target_qualified)
+            .to_string();
+
+        // Priority 1: If the name is defined in this file, qualify it
+        if defined_names.contains(&bare_name) {
+            edge.target_qualified = format!("{}::{}", file_path, bare_name);
+            continue;
+        }
+
+        // Priority 2: If the name was imported, point to the source module
+        if let Some(module_path) = import_map.get(&bare_name) {
+            // The target becomes module_path::bare_name
+            // (The filesystem resolver will resolve module_path to a real file later)
+            edge.target_qualified = format!("{}::{}", module_path, bare_name);
+            continue;
+        }
+
+        // Priority 3: Leave as bare name (will be resolved by post-build step)
+    }
+}
+
+/// Generate TESTED_BY edges: when test functions call production functions,
+/// create a reverse edge. Ported from code-review-graph.
+fn generate_tested_by_edges(edges: &mut Vec<GraphEdge>, _defined_names: &HashSet<String>) {
+    let mut new_edges = Vec::new();
+
+    for edge in edges.iter() {
+        if edge.kind != EdgeKind::Calls {
+            continue;
+        }
+
+        // Check if the source (caller) is a test function
+        let source_name = edge.source_qualified.rsplit("::").next()
+            .unwrap_or(&edge.source_qualified);
+
+        if is_test_name(source_name) {
+            // The target is a production function — create TESTED_BY reverse edge
+            new_edges.push(GraphEdge {
+                id: 0,
+                kind: EdgeKind::TestedBy,
+                source_qualified: edge.target_qualified.clone(),  // production function
+                target_qualified: edge.source_qualified.clone(),  // test function
+                file_path: edge.file_path.clone(),
+                line: edge.line,
+                extra: None,
+            });
+        }
+    }
+
+    edges.extend(new_edges);
 }
 
 // --- Helpers ---

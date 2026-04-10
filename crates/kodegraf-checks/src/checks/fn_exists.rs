@@ -28,12 +28,15 @@ impl Check for FnExistsCheck {
                     continue;
                 }
 
-                // Search for this function in the graph
+                // Search for this function in the graph — check ALL callable kinds
+                // (Function, Class, Constant — createAsyncThunk/createSlice produce Constants)
                 let search_results = store.search_nodes(&call_name, 5).unwrap_or_default();
                 let exists = search_results.iter().any(|n| {
                     n.name == call_name
-                        && (n.kind == kodegraf_core::models::NodeKind::Function
-                            || n.kind == kodegraf_core::models::NodeKind::Class)
+                        && matches!(n.kind,
+                            kodegraf_core::models::NodeKind::Function
+                            | kodegraf_core::models::NodeKind::Class
+                            | kodegraf_core::models::NodeKind::Constant)
                 });
 
                 if !exists && !search_results.is_empty() {
@@ -41,8 +44,10 @@ impl Check for FnExistsCheck {
                     let candidates: Vec<String> = search_results
                         .iter()
                         .filter(|n| {
-                            n.kind == kodegraf_core::models::NodeKind::Function
-                                || n.kind == kodegraf_core::models::NodeKind::Class
+                            matches!(n.kind,
+                                kodegraf_core::models::NodeKind::Function
+                                | kodegraf_core::models::NodeKind::Class
+                                | kodegraf_core::models::NodeKind::Constant)
                         })
                         .map(|n| n.name.clone())
                         .collect();

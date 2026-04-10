@@ -12,13 +12,21 @@ pub struct ImportResolver {
     repo_root: PathBuf,
     /// Cache: (caller_dir, import_path) → resolved file path (repo-relative)
     cache: HashMap<(String, String), Option<String>>,
+    /// tsconfig.json path aliases: pattern → replacement paths
+    /// e.g., {"@/*": ["src/*"], "~/*": ["app/*"]}
+    tsconfig_aliases: HashMap<String, Vec<String>>,
+    /// Base directory for tsconfig path resolution
+    tsconfig_base_dir: Option<PathBuf>,
 }
 
 impl ImportResolver {
     pub fn new(repo_root: &Path) -> Self {
+        let (aliases, base_dir) = load_tsconfig_paths(repo_root);
         Self {
             repo_root: repo_root.to_path_buf(),
             cache: HashMap::with_capacity(10000),
+            tsconfig_aliases: aliases,
+            tsconfig_base_dir: base_dir,
         }
     }
 
@@ -108,7 +116,12 @@ impl ImportResolver {
             return self.probe_js_path(&base);
         }
 
-        // Non-relative, non-external: project-relative path (e.g., "common/hooks/useX")
+        // Non-relative: try tsconfig path alias first (e.g., @/ → src/)
+        if let Some(resolved) = self.resolve_tsconfig_alias(import_path) {
+            return Some(resolved);
+        }
+
+        // Project-relative path (e.g., "common/hooks/useX")
         // Try relative to the source file's app src directory first
         if let Some(src_idx) = source_file.find("/src/") {
             let app_src = &source_file[..src_idx + 5]; // e.g., "apps/percy/src/"
@@ -196,6 +209,214 @@ impl ImportResolver {
         }
         None
     }
+
+    /// Resolve using tsconfig.json path aliases.
+    /// Ported from code-review-graph's `TsconfigResolver`.
+    fn resolve_tsconfig_alias(&self, import_path: &str) -> Option<String> {
+        let base_dir = self.tsconfig_base_dir.as_ref()?;
+
+        if self.tsconfig_aliases.is_empty() {
+            return None;
+        }
+
+        // Sort aliases by specificity (longest prefix first)
+        let mut sorted: Vec<(&String, &Vec<String>)> = self.tsconfig_aliases.iter().collect();
+        sorted.sort_by(|a, b| {
+            let prefix_a = a.0.split('*').next().unwrap_or("").len();
+            let prefix_b = b.0.split('*').next().unwrap_or("").len();
+            prefix_b.cmp(&prefix_a)
+        });
+
+        for (pattern, replacements) in sorted {
+            if let Some(suffix) = match_tsconfig_pattern(pattern, import_path) {
+                for replacement in replacements {
+                    let mapped = replacement.replace('*', &suffix);
+                    let candidate = base_dir.join(&mapped);
+                    if let Some(resolved) = self.probe_js_path(&candidate) {
+                        return Some(resolved);
+                    }
+                }
+            }
+        }
+
+        None
+    }
+}
+
+/// Match a tsconfig pattern against an import string.
+/// Pattern: "@/*" + import "@/utils" → suffix "utils"
+fn match_tsconfig_pattern(pattern: &str, import_str: &str) -> Option<String> {
+    if !pattern.contains('*') {
+        return if import_str == pattern { Some(String::new()) } else { None };
+    }
+
+    let (prefix, suffix_pat) = pattern.split_once('*')?;
+    if !import_str.starts_with(prefix) {
+        return None;
+    }
+    if !suffix_pat.is_empty() && !import_str.ends_with(suffix_pat) {
+        return None;
+    }
+
+    let end = if suffix_pat.is_empty() {
+        import_str.len()
+    } else {
+        import_str.len() - suffix_pat.len()
+    };
+
+    Some(import_str[prefix.len()..end].to_string())
+}
+
+/// Load tsconfig.json paths and baseUrl from the repo root.
+/// Searches for tsconfig.json and tsconfig.app.json, supports `extends`.
+fn load_tsconfig_paths(repo_root: &Path) -> (HashMap<String, Vec<String>>, Option<PathBuf>) {
+    let tsconfig_names = ["tsconfig.json", "tsconfig.app.json"];
+    let mut aliases = HashMap::new();
+    let mut base_dir = None;
+
+    // Search for tsconfig files
+    for name in &tsconfig_names {
+        let tsconfig_path = repo_root.join(name);
+        if !tsconfig_path.exists() {
+            continue;
+        }
+
+        if let Ok(content) = std::fs::read_to_string(&tsconfig_path) {
+            // Strip JSONC comments and trailing commas for parsing
+            let cleaned = strip_jsonc_comments(&content);
+            if let Ok(config) = serde_json::from_str::<serde_json::Value>(&cleaned) {
+                // Extract compilerOptions.paths
+                if let Some(paths) = config
+                    .get("compilerOptions")
+                    .and_then(|co| co.get("paths"))
+                    .and_then(|p| p.as_object())
+                {
+                    for (pattern, targets) in paths {
+                        if let Some(arr) = targets.as_array() {
+                            let replacements: Vec<String> = arr
+                                .iter()
+                                .filter_map(|v| v.as_str().map(String::from))
+                                .collect();
+                            if !replacements.is_empty() {
+                                aliases.insert(pattern.clone(), replacements);
+                            }
+                        }
+                    }
+                }
+
+                // Extract compilerOptions.baseUrl
+                let tsconfig_dir = tsconfig_path.parent().unwrap_or(repo_root);
+                if let Some(base_url) = config
+                    .get("compilerOptions")
+                    .and_then(|co| co.get("baseUrl"))
+                    .and_then(|b| b.as_str())
+                {
+                    base_dir = Some(tsconfig_dir.join(base_url));
+                } else {
+                    base_dir = Some(tsconfig_dir.to_path_buf());
+                }
+
+                // Handle extends — recursively load parent config
+                if let Some(extends) = config.get("extends").and_then(|e| e.as_str()) {
+                    let parent_path = tsconfig_dir.join(extends);
+                    // Only go one level deep to avoid cycles
+                    if parent_path.exists() {
+                        let (parent_aliases, parent_base) = load_tsconfig_paths(
+                            parent_path.parent().unwrap_or(repo_root)
+                        );
+                        // Child overrides parent
+                        for (k, v) in parent_aliases {
+                            aliases.entry(k).or_insert(v);
+                        }
+                        if base_dir.is_none() {
+                            base_dir = parent_base;
+                        }
+                    }
+                }
+
+                break; // Use the first tsconfig found
+            }
+        }
+    }
+
+    // Also search in common monorepo subdirectories
+    if aliases.is_empty() {
+        for subdir in &["apps/percy", "apps", "src"] {
+            let sub_path = repo_root.join(subdir);
+            if sub_path.exists() {
+                let (sub_aliases, sub_base) = load_tsconfig_paths(&sub_path);
+                if !sub_aliases.is_empty() {
+                    return (sub_aliases, sub_base);
+                }
+            }
+        }
+    }
+
+    (aliases, base_dir)
+}
+
+/// Strip JSONC comments (// and /* */) and trailing commas for JSON parsing.
+fn strip_jsonc_comments(input: &str) -> String {
+    let mut result = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    let mut in_string = false;
+
+    while let Some(ch) = chars.next() {
+        if in_string {
+            result.push(ch);
+            if ch == '\\' {
+                if let Some(&next) = chars.peek() {
+                    result.push(next);
+                    chars.next();
+                }
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+
+        match ch {
+            '"' => {
+                in_string = true;
+                result.push(ch);
+            }
+            '/' => {
+                if let Some(&next) = chars.peek() {
+                    if next == '/' {
+                        // Line comment — skip to end of line
+                        chars.next();
+                        while let Some(&c) = chars.peek() {
+                            if c == '\n' { break; }
+                            chars.next();
+                        }
+                    } else if next == '*' {
+                        // Block comment — skip to */
+                        chars.next();
+                        while let Some(c) = chars.next() {
+                            if c == '*' {
+                                if let Some(&'/') = chars.peek() {
+                                    chars.next();
+                                    break;
+                                }
+                            }
+                        }
+                    } else {
+                        result.push(ch);
+                    }
+                } else {
+                    result.push(ch);
+                }
+            }
+            _ => result.push(ch),
+        }
+    }
+
+    // Remove trailing commas before } and ]
+    result
+        .replace(",\n}", "\n}")
+        .replace(",\n]", "\n]")
+        .replace(", }", " }")
+        .replace(", ]", " ]")
 }
 
 /// Check if a JS/TS import is an external npm package.

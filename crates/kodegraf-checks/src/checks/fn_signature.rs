@@ -18,15 +18,45 @@ impl Check for FnSignatureCheck {
     ) -> Vec<CheckResult> {
         let mut results = Vec::new();
 
+        // Build import map for scoping: which file does each imported name come from?
+        let import_sources = build_import_source_map(source);
+
         for (line_num, line) in source.lines().enumerate() {
             let calls = extract_calls_with_args(line);
             for (fn_name, arg_count) in calls {
                 // Look up the function in the graph
-                let search = store.search_nodes(&fn_name, 3).unwrap_or_default();
-                let func = search.iter().find(|n| {
-                    n.name == fn_name
-                        && n.kind == kodegraf_core::models::NodeKind::Function
-                });
+                let search = store.search_nodes(&fn_name, 10).unwrap_or_default();
+
+                // Scope to the file the function was imported from (if we know it)
+                let func = if let Some(import_file) = import_sources.get(&fn_name) {
+                    // Prefer the definition from the imported file
+                    search.iter().find(|n| {
+                        n.name == fn_name
+                            && matches!(n.kind,
+                                kodegraf_core::models::NodeKind::Function
+                                | kodegraf_core::models::NodeKind::Constant)
+                            && n.file_path.contains(import_file)
+                    }).or_else(|| search.iter().find(|n| {
+                        n.name == fn_name
+                            && matches!(n.kind,
+                                kodegraf_core::models::NodeKind::Function
+                                | kodegraf_core::models::NodeKind::Constant)
+                    }))
+                } else {
+                    // No import context — prefer same-file, then any match
+                    search.iter().find(|n| {
+                        n.name == fn_name
+                            && matches!(n.kind,
+                                kodegraf_core::models::NodeKind::Function
+                                | kodegraf_core::models::NodeKind::Constant)
+                            && n.file_path == file_path
+                    }).or_else(|| search.iter().find(|n| {
+                        n.name == fn_name
+                            && matches!(n.kind,
+                                kodegraf_core::models::NodeKind::Function
+                                | kodegraf_core::models::NodeKind::Constant)
+                    }))
+                };
 
                 if let Some(func) = func {
                     if let Some(params_str) = &func.params {
@@ -128,6 +158,59 @@ fn count_params(params: &str) -> usize {
             p != "self" && p != "&self" && p != "&mut self" && p != "cls"
         })
         .count()
+}
+
+/// Build a map of imported names to their source module path.
+/// Used to scope fn-signature checks to the correct file.
+fn build_import_source_map(source: &str) -> std::collections::HashMap<String, String> {
+    let mut map = std::collections::HashMap::new();
+
+    for line in source.lines() {
+        let trimmed = line.trim();
+
+        // JS/TS: import { A, B } from './module'
+        if trimmed.contains("from ") && trimmed.contains('{') {
+            if let (Some(brace_start), Some(brace_end)) = (trimmed.find('{'), trimmed.find('}')) {
+                let names: Vec<String> = trimmed[brace_start + 1..brace_end]
+                    .split(',')
+                    .map(|s| {
+                        let s = s.trim();
+                        // Handle "A as B" — use the local alias
+                        s.split(" as ").last().unwrap_or(s).trim().to_string()
+                    })
+                    .filter(|s| !s.is_empty())
+                    .collect();
+
+                if let Some(from_idx) = trimmed.rfind("from ") {
+                    let module = trimmed[from_idx + 5..]
+                        .trim()
+                        .trim_end_matches(';')
+                        .trim_matches(|c| c == '\'' || c == '"');
+                    for name in names {
+                        map.insert(name, module.to_string());
+                    }
+                }
+            }
+        }
+
+        // Python: from X import A, B
+        if trimmed.starts_with("from ") && trimmed.contains(" import ") {
+            let parts: Vec<&str> = trimmed.splitn(2, " import ").collect();
+            if parts.len() == 2 {
+                let module = parts[0].strip_prefix("from ").unwrap_or("").trim();
+                let names: Vec<String> = parts[1]
+                    .split(',')
+                    .map(|s| s.trim().split(" as ").last().unwrap_or("").trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                for name in names {
+                    map.insert(name, module.to_string());
+                }
+            }
+        }
+    }
+
+    map
 }
 
 #[cfg(test)]
