@@ -1,0 +1,17 @@
+[package]
+name = "kodegraf-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "CLI binary for Kodegraf"
+
+[[bin]]
+name = "kodegraf"
+path = "src/main.rs"
+
+[dependencies]
+kodegraf-core = { path = "../kodegraf-core" }
+kodegraf-checks = { path = "../kodegraf-checks" }
+clap = { workspace = true }
+anyhow = { workspace = true }
+serde_json = { workspace = true }

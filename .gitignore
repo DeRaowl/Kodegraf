@@ -1,11 +1,20 @@
-.claude/
-node_modules/
-dist/
+# Rust
+target/
+Cargo.lock
+
+# Kodegraf data
 .kodegraf/graph.db
 .kodegraf/graph.db-wal
 .kodegraf/graph.db-shm
 .kodegraf/graph.db.lock
 .kodegraf/vault/
+
+# TypeScript (legacy)
+.claude/
+node_modules/
+dist/
 *.tsbuildinfo
 coverage/
+
+# OS
 .DS_Store

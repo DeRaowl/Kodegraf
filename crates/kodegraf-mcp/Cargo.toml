@@ -1,0 +1,17 @@
+[package]
+name = "kodegraf-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "MCP server binary for Kodegraf"
+
+[[bin]]
+name = "kodegraf-mcp"
+path = "src/main.rs"
+
+[dependencies]
+kodegraf-core = { path = "../kodegraf-core" }
+kodegraf-checks = { path = "../kodegraf-checks" }
+anyhow = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }

@@ -1,0 +1,17 @@
+[package]
+name = "kodegraf-checks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "DiffGuard validation engine: check implementations"
+
+[dependencies]
+kodegraf-core = { path = "../kodegraf-core" }
+thiserror = { workspace = true }
+anyhow = { workspace = true }
+strsim = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
