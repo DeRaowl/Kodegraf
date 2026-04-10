@@ -1,9 +1,10 @@
 pub mod check;
+pub mod checks;
+pub mod fuzzy;
+pub mod runner;
+pub mod reporter;
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn crate_loads() {
-        assert!(true);
-    }
-}
+pub use check::{Check, CheckResult, CheckType, Severity};
+pub use checks::all_checks;
+pub use runner::run_all_checks;
+pub use reporter::format_results;

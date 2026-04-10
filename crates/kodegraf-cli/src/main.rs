@@ -91,10 +91,7 @@ fn main() -> anyhow::Result<()> {
         Commands::Deps { file } => commands::deps::run(&file),
         Commands::Dependents { file } => commands::dependents::run(&file),
         Commands::Impact => commands::impact::run(),
-        Commands::Check { file } => {
-            eprintln!("kodegraf check '{}' — not yet implemented (Phase C)", file);
-            Ok(())
-        }
+        Commands::Check { file } => commands::check::run(&file),
         Commands::Insights { .. } => {
             eprintln!("kodegraf insights — not yet implemented (Phase D)");
             Ok(())
@@ -108,14 +105,8 @@ fn main() -> anyhow::Result<()> {
             Ok(())
         }
         Commands::Hook { event } => match event {
-            HookEvent::PostToolUse => {
-                eprintln!("kodegraf hook post-tool-use — not yet implemented (Phase E)");
-                Ok(())
-            }
-            HookEvent::SessionStart => {
-                eprintln!("kodegraf hook session-start — not yet implemented (Phase E)");
-                Ok(())
-            }
+            HookEvent::PostToolUse => commands::hook::run_post_tool_use(),
+            HookEvent::SessionStart => commands::hook::run_session_start(),
         },
     }
 }

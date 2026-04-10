@@ -1,7 +1,9 @@
 pub mod build;
+pub mod check;
 pub mod deps;
 pub mod dependents;
 pub mod find;
+pub mod hook;
 pub mod impact;
 pub mod init;
 pub mod status;
