@@ -88,7 +88,7 @@ fn extract_function_calls(line: &str) -> Vec<String> {
     while i < chars.len() {
         if chars[i] == '(' && i > 0 {
             // Walk back to find the function name
-            let mut end = i;
+            let end = i;
             let mut start = i;
             while start > 0 && (chars[start - 1].is_alphanumeric() || chars[start - 1] == '_') {
                 start -= 1;

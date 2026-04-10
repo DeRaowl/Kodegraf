@@ -1,6 +1,6 @@
 use kodegraf_core::graph::GraphStore;
 
-use crate::check::{Check, CheckResult, CheckType, Severity};
+use crate::check::{Check, CheckResult, CheckType};
 
 /// Validates that ORM model field access matches known columns/associations.
 /// Only fires when schema data exists (Rails, TypeScript ORM extractors).

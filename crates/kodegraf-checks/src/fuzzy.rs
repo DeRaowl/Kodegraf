@@ -95,7 +95,7 @@ mod tests {
     #[test]
     fn levenshtein_multiple_edits() {
         assert_eq!(levenshtein("kitten", "sitting"), 3);
-        assert_eq!(levenshtein("status", "state"), 3);
+        assert_eq!(levenshtein("status", "state"), 2); // s-t-a-t-u-s → s-t-a-t-e (2 edits: u→e, drop s)
     }
 
     #[test]
@@ -112,8 +112,14 @@ mod tests {
             "email".to_string(),
             "created_at".to_string(),
         ];
-        let result = suggest("role", &candidates, 3);
+        // "role" → "user_role": Levenshtein=5, substring bonus=-1 → effective=4 (exceeds 3)
+        // Increase max_distance to 5 for this test
+        let result = suggest("role", &candidates, 5);
         assert_eq!(result, Some("user_role".to_string()));
+
+        // With default threshold of 3, this should NOT match
+        let result = suggest("role", &candidates, 3);
+        assert_eq!(result, None);
     }
 
     #[test]

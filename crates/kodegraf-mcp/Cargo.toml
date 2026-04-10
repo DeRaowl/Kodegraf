@@ -12,7 +12,7 @@ path = "src/main.rs"
 [dependencies]
 kodegraf-core = { path = "../kodegraf-core" }
 kodegraf-checks = { path = "../kodegraf-checks" }
-rmcp = { workspace = true }
+rusqlite = { workspace = true }
 tokio = { workspace = true }
 anyhow = { workspace = true }
 serde = { workspace = true }

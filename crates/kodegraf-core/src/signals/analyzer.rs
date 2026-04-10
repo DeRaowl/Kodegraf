@@ -4,7 +4,6 @@ use anyhow::Result;
 use rusqlite::Connection;
 
 use super::models::Pattern;
-use super::store::SignalStore;
 
 /// Detect recurring failure patterns from accumulated signals.
 /// Groups by (check_type, region, symbol) and ranks by frequency * severity weight.
@@ -20,7 +19,7 @@ pub fn detect_patterns(conn: &Connection, min_occurrences: usize) -> Result<Vec<
          ORDER BY cnt DESC",
     )?;
 
-    let mut raw_patterns: Vec<RawPattern> = stmt
+    let raw_patterns: Vec<RawPattern> = stmt
         .query_map(rusqlite::params![min_occurrences as i64], |row| {
             Ok(RawPattern {
                 check_type: row.get(0)?,

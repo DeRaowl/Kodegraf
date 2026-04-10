@@ -128,21 +128,25 @@ impl GraphStore {
         }
     }
 
-    /// Search nodes using FTS5.
+    /// Search nodes by name. Uses LIKE for reliable matching across all SQLite versions.
     pub fn search_nodes(&self, query: &str, limit: usize) -> Result<Vec<GraphNode>> {
+        let pattern = format!("%{}%", query);
         let mut stmt = self.conn.prepare(
-            "SELECT n.id, n.kind, n.name, n.qualified_name, n.file_path, n.line_start,
-                    n.line_end, n.language, n.parent_name, n.params, n.return_type,
-                    n.is_test, n.file_hash, n.signature, n.extra
-             FROM nodes_fts fts
-             JOIN nodes n ON n.id = fts.rowid
-             WHERE nodes_fts MATCH ?1
-             ORDER BY rank
-             LIMIT ?2",
+            "SELECT id, kind, name, qualified_name, file_path, line_start,
+                    line_end, language, parent_name, params, return_type,
+                    is_test, file_hash, signature, extra
+             FROM nodes
+             WHERE name LIKE ?1 OR qualified_name LIKE ?1
+             ORDER BY
+                CASE WHEN name = ?2 THEN 0
+                     WHEN name LIKE ?2 || '%' THEN 1
+                     ELSE 2
+                END
+             LIMIT ?3",
         )?;
 
         let nodes = stmt
-            .query_map(params![query, limit as i64], |row| Ok(row_to_node(row)))?
+            .query_map(params![pattern, query, limit as i64], |row| Ok(row_to_node(row)))?
             .collect::<std::result::Result<Vec<_>, _>>()?;
 
         Ok(nodes)
@@ -200,7 +204,7 @@ impl GraphStore {
             )?
             .collect::<std::result::Result<Vec<_>, _>>()?;
 
-        let seed_qns: Vec<&str> = changed_nodes.iter().map(|n| n.qualified_name.as_str()).collect();
+        let seed_qns: Vec<String> = changed_nodes.iter().map(|n| n.qualified_name.clone()).collect();
         if seed_qns.is_empty() {
             return Ok(ImpactResult {
                 changed_nodes,
@@ -212,47 +216,49 @@ impl GraphStore {
             });
         }
 
-        // BFS via recursive CTE
-        let seed_placeholders: Vec<String> = seed_qns.iter().enumerate().map(|(i, _)| format!("?{}", i + 1)).collect();
-        let cte_query = format!(
-            "WITH RECURSIVE impacted(node_qn, depth) AS (
-                SELECT value, 0 FROM (VALUES {values})
-                UNION
-                SELECT e.target_qualified, i.depth + 1
-                FROM impacted i
-                JOIN edges e ON e.source_qualified = i.node_qn
-                WHERE i.depth < ?{depth_param}
-                UNION
-                SELECT e.source_qualified, i.depth + 1
-                FROM impacted i
-                JOIN edges e ON e.target_qualified = i.node_qn
-                WHERE i.depth < ?{depth_param}
-            )
-            SELECT DISTINCT n.id, n.kind, n.name, n.qualified_name, n.file_path,
-                   n.line_start, n.line_end, n.language, n.parent_name, n.params,
-                   n.return_type, n.is_test, n.file_hash, n.signature, n.extra
-            FROM impacted imp
-            JOIN nodes n ON n.qualified_name = imp.node_qn
-            WHERE imp.node_qn NOT IN ({seed_list})
-            LIMIT ?{limit_param}",
-            values = seed_qns.iter().enumerate().map(|(i, _)| format!("(?{})", i + 1)).collect::<Vec<_>>().join(", "),
-            depth_param = seed_qns.len() + 1,
-            seed_list = seed_placeholders.join(", "),
-            limit_param = seed_qns.len() + 2,
-        );
+        // BFS: iteratively collect impacted nodes up to max_depth hops
+        let mut visited: std::collections::HashSet<String> = seed_qns.iter().cloned().collect();
+        let mut frontier: Vec<String> = seed_qns.clone();
 
-        let mut all_params: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
-        for qn in &seed_qns {
-            all_params.push(Box::new(qn.to_string()));
+        for _depth in 0..max_depth {
+            if frontier.is_empty() || visited.len() >= max_nodes {
+                break;
+            }
+
+            let mut next_frontier = Vec::new();
+            for qn in &frontier {
+                let edges = self.get_edges_for(qn).unwrap_or_default();
+                for edge in &edges {
+                    let neighbor = if edge.source_qualified == *qn {
+                        &edge.target_qualified
+                    } else {
+                        &edge.source_qualified
+                    };
+                    if !visited.contains(neighbor) {
+                        visited.insert(neighbor.clone());
+                        next_frontier.push(neighbor.clone());
+                        if visited.len() >= max_nodes {
+                            break;
+                        }
+                    }
+                }
+            }
+            frontier = next_frontier;
         }
-        all_params.push(Box::new(max_depth as i64));
-        all_params.push(Box::new(max_nodes as i64));
 
-        let mut stmt = self.conn.prepare(&cte_query)?;
-        let param_refs: Vec<&dyn rusqlite::types::ToSql> = all_params.iter().map(|p| p.as_ref()).collect();
-        let impacted_nodes: Vec<GraphNode> = stmt
-            .query_map(param_refs.as_slice(), |row| Ok(row_to_node(row)))?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
+        // Remove seed nodes from impacted set
+        let impacted_qns: Vec<String> = visited
+            .into_iter()
+            .filter(|qn| !seed_qns.contains(qn))
+            .collect();
+
+        // Fetch impacted nodes
+        let mut impacted_nodes = Vec::new();
+        for qn in &impacted_qns {
+            if let Some(node) = self.get_node(qn)? {
+                impacted_nodes.push(node);
+            }
+        }
 
         let impacted_files: Vec<String> = impacted_nodes
             .iter()
@@ -268,7 +274,7 @@ impl GraphStore {
             changed_nodes,
             impacted_nodes,
             impacted_files,
-            edges: vec![], // Edges populated on demand to save memory
+            edges: vec![],
             truncated,
             total_impacted,
         })

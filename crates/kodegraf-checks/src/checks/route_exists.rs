@@ -1,6 +1,6 @@
 use kodegraf_core::graph::GraphStore;
 
-use crate::check::{Check, CheckResult, CheckType, Severity};
+use crate::check::{Check, CheckResult, CheckType};
 
 /// Validates that route/endpoint references match the route graph.
 /// Requires framework-specific route extraction (Rails routes.rb, Express router, etc.).

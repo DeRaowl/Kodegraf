@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use anyhow::Result;
 use serde_json::Value;
 
@@ -310,7 +308,7 @@ fn handle_search(arguments: &Value, state: &ServerState) -> Result<String> {
     Ok(output)
 }
 
-fn handle_insights(arguments: &Value, state: &ServerState) -> Result<String> {
+fn handle_insights(_arguments: &Value, state: &ServerState) -> Result<String> {
     let store = state.store.lock().map_err(|e| anyhow::anyhow!("Lock error: {}", e))?;
     let signal_store = SignalStore::new(store.connection());
 

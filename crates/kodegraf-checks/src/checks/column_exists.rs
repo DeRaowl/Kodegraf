@@ -1,7 +1,6 @@
 use kodegraf_core::graph::GraphStore;
 
-use crate::check::{Check, CheckResult, CheckType, Severity};
-use crate::fuzzy::suggest;
+use crate::check::{Check, CheckResult, CheckType};
 
 /// Validates that database column references match the schema graph.
 /// Only fires when schema data exists (Rails, TypeScript ORM extractors).

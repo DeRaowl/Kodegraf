@@ -310,8 +310,17 @@ mod tests {
         let store = SignalStore::new(&conn);
 
         // Error then clean for same file+check → self-corrected
-        store.record_signal("s1", "auth.ts", "import-exists", "error", Some("bad"), None).unwrap();
-        store.record_signal("s1", "auth.ts", "import-exists", "info", None, None).unwrap();
+        // Use raw SQL to set distinct timestamps since in-memory DB resolves datetime('now') identically
+        conn.execute(
+            "INSERT INTO signals (timestamp, session_id, file_path, check_type, severity, wrote_value)
+             VALUES ('2026-01-01 10:00:00', 's1', 'auth.ts', 'import-exists', 'error', 'bad')",
+            [],
+        ).unwrap();
+        conn.execute(
+            "INSERT INTO signals (timestamp, session_id, file_path, check_type, severity)
+             VALUES ('2026-01-01 10:01:00', 's1', 'auth.ts', 'import-exists', 'info')",
+            [],
+        ).unwrap();
 
         let count = store.detect_self_corrections("s1").unwrap();
         assert_eq!(count, 1);

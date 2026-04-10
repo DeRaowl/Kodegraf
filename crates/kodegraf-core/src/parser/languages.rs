@@ -116,32 +116,13 @@ pub fn get_language(lang: SupportedLanguage) -> Option<Language> {
         #[cfg(feature = "lang-csharp")]
         SupportedLanguage::CSharp => Some(tree_sitter_c_sharp::LANGUAGE.into()),
 
-        #[cfg(feature = "lang-php")]
-        SupportedLanguage::Php => Some(tree_sitter_php::LANGUAGE_PHP.into()),
-
-        #[cfg(feature = "lang-kotlin")]
-        SupportedLanguage::Kotlin => Some(tree_sitter_kotlin::LANGUAGE.into()),
-
-        #[cfg(feature = "lang-swift")]
-        SupportedLanguage::Swift => Some(tree_sitter_swift::LANGUAGE.into()),
-
         #[cfg(feature = "lang-scala")]
         SupportedLanguage::Scala => Some(tree_sitter_scala::LANGUAGE.into()),
 
-        #[cfg(feature = "lang-lua")]
-        SupportedLanguage::Lua => Some(tree_sitter_lua::LANGUAGE.into()),
-
-        #[cfg(feature = "lang-r")]
-        SupportedLanguage::R => Some(tree_sitter_r::LANGUAGE.into()),
-
-        #[cfg(feature = "lang-dart")]
-        SupportedLanguage::Dart => Some(tree_sitter_dart::LANGUAGE.into()),
-
-        #[cfg(feature = "lang-perl")]
-        SupportedLanguage::Perl => Some(tree_sitter_perl::LANGUAGE.into()),
-
-        #[cfg(feature = "lang-solidity")]
-        SupportedLanguage::Solidity => Some(tree_sitter_solidity::LANGUAGE.into()),
+        // These grammars require tree-sitter 0.26+ and are disabled until core upgrade.
+        // Extension mapping still works (language_for_extension returns Some),
+        // but get_language returns None so files are skipped during parsing.
+        // Grammars: php, kotlin, swift, lua, r, dart, perl, solidity
 
         // If feature is not enabled, return None
         #[allow(unreachable_patterns)]
