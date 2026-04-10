@@ -3,7 +3,7 @@ use kodegraf_core::config::Config;
 use kodegraf_core::graph::GraphStore;
 
 pub fn run(file: &str) -> Result<()> {
-    let repo_root = std::env::current_dir().context("Failed to get current directory")?;
+    let repo_root = kodegraf_core::config::find_repo_root()?;
     let config_path = Config::config_path(&repo_root);
     let db_path = Config::graph_db_path(&repo_root);
 

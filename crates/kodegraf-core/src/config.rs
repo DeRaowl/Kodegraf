@@ -187,6 +187,25 @@ impl Config {
     }
 }
 
+/// Find the repo root by walking up from cwd looking for `.git`.
+/// All kodegraf commands should use this to resolve the repo root,
+/// since the user may be in a subdirectory of the repo.
+pub fn find_repo_root() -> Result<PathBuf> {
+    let mut dir = std::env::current_dir().context("Failed to get current directory")?;
+
+    loop {
+        if dir.join(".git").exists() {
+            return Ok(dir);
+        }
+        if !dir.pop() {
+            anyhow::bail!(
+                "Not a git repository. Run `kodegraf init` from inside a git repo, \
+                 or run `git init` first."
+            );
+        }
+    }
+}
+
 impl Default for Config {
     fn default() -> Self {
         Config {

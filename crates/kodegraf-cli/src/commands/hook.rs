@@ -1,11 +1,11 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use kodegraf_core::config::Config;
 use kodegraf_core::graph::GraphStore;
 
 /// Handle PostToolUse hook event from Claude Code.
 /// Reads tool name and file path, runs DiffGuard checks, outputs JSON results.
 pub fn run_post_tool_use() -> Result<()> {
-    let repo_root = std::env::current_dir().context("Failed to get current directory")?;
+    let repo_root = kodegraf_core::config::find_repo_root()?;
     let config_path = Config::config_path(&repo_root);
     let db_path = Config::graph_db_path(&repo_root);
 
@@ -55,7 +55,7 @@ pub fn run_post_tool_use() -> Result<()> {
 
 /// Handle SessionStart hook event — update graph if HEAD changed.
 pub fn run_session_start() -> Result<()> {
-    let repo_root = std::env::current_dir().context("Failed to get current directory")?;
+    let repo_root = kodegraf_core::config::find_repo_root()?;
     let config_path = Config::config_path(&repo_root);
     let db_path = Config::graph_db_path(&repo_root);
 

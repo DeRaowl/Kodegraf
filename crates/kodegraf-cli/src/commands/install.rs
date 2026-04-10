@@ -1,8 +1,8 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use kodegraf_core::platforms;
 
 pub fn run(platform_filter: Option<&str>, dry_run: bool) -> Result<()> {
-    let repo_root = std::env::current_dir().context("Failed to get current directory")?;
+    let repo_root = kodegraf_core::config::find_repo_root()?;
 
     let platforms = if let Some(name) = platform_filter {
         // Target a specific platform
