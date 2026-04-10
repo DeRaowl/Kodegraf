@@ -684,7 +684,7 @@ fn resolve_call_targets(
     }
 }
 
-/// Generate TESTED_BY edges: when test functions call production functions,
+/// Generate TESTED_BY edges: when test code calls production functions,
 /// create a reverse edge. Ported from code-review-graph.
 fn generate_tested_by_edges(edges: &mut Vec<GraphEdge>, _defined_names: &HashSet<String>) {
     let mut new_edges = Vec::new();
@@ -694,17 +694,37 @@ fn generate_tested_by_edges(edges: &mut Vec<GraphEdge>, _defined_names: &HashSet
             continue;
         }
 
-        // Check if the source (caller) is a test function
-        let source_name = edge.source_qualified.rsplit("::").next()
-            .unwrap_or(&edge.source_qualified);
+        // Skip calls to test framework functions (describe, it, expect, etc.)
+        let target_bare = edge.target_qualified.rsplit("::").next()
+            .unwrap_or(&edge.target_qualified);
+        if matches!(target_bare,
+            "describe" | "it" | "test" | "expect" | "beforeEach" | "afterEach"
+            | "beforeAll" | "afterAll" | "vi" | "jest" | "mock" | "fn"
+            | "toBe" | "toEqual" | "toHaveBeenCalled" | "toThrow"
+        ) {
+            continue;
+        }
 
-        if is_test_name(source_name) {
-            // The target is a production function — create TESTED_BY reverse edge
+        // Skip calls without a qualified target (can't create a meaningful edge)
+        if !edge.target_qualified.contains("::") && !edge.target_qualified.contains('/') {
+            continue;
+        }
+
+        // The source is from a test file — check by source_qualified
+        let source_is_test = if edge.source_qualified.contains("::") {
+            let name = edge.source_qualified.rsplit("::").next().unwrap_or("");
+            is_test_name(name)
+        } else {
+            // Source is a file path — check if it's a test file
+            is_test_file(&edge.source_qualified)
+        };
+
+        if source_is_test {
             new_edges.push(GraphEdge {
                 id: 0,
                 kind: EdgeKind::TestedBy,
                 source_qualified: edge.target_qualified.clone(),  // production function
-                target_qualified: edge.source_qualified.clone(),  // test function
+                target_qualified: edge.source_qualified.clone(),  // test file/function
                 file_path: edge.file_path.clone(),
                 line: edge.line,
                 extra: None,
