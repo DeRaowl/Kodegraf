@@ -4,6 +4,7 @@ pub mod graph;
 pub mod models;
 pub mod parser;
 pub mod schema;
+pub mod signals;
 pub mod walker;
 
 #[cfg(test)]

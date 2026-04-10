@@ -62,6 +62,8 @@ enum Commands {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Generate CLAUDE.md rules from failure patterns
+    GenerateRules,
     /// Start the MCP server
     Serve,
     /// Hook subcommands (for PostToolUse and SessionStart events)
@@ -92,10 +94,8 @@ fn main() -> anyhow::Result<()> {
         Commands::Dependents { file } => commands::dependents::run(&file),
         Commands::Impact => commands::impact::run(),
         Commands::Check { file } => commands::check::run(&file),
-        Commands::Insights { .. } => {
-            eprintln!("kodegraf insights — not yet implemented (Phase D)");
-            Ok(())
-        }
+        Commands::Insights { json } => commands::insights::run(json),
+        Commands::GenerateRules => commands::generate_rules::run(),
         Commands::Install { .. } => {
             eprintln!("kodegraf install — not yet implemented (Phase E)");
             Ok(())

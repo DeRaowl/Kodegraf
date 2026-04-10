@@ -78,6 +78,39 @@ pub fn migrations() -> Migrations<'static> {
                 VALUES (new.id, new.name, new.qualified_name, new.file_path, new.signature);
             END;"
         ),
+        // v2: Signals and rules tables for the self-improving loop
+        M::up(
+            "CREATE TABLE IF NOT EXISTS signals (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp TEXT NOT NULL DEFAULT (datetime('now')),
+                session_id TEXT NOT NULL,
+                file_path TEXT NOT NULL,
+                check_type TEXT NOT NULL,
+                severity TEXT NOT NULL,
+                wrote_value TEXT,
+                actual_value TEXT,
+                self_corrected INTEGER NOT NULL DEFAULT 0,
+                extra TEXT
+            );
+
+            CREATE TABLE IF NOT EXISTS rules (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                check_type TEXT NOT NULL,
+                region TEXT,
+                symbol TEXT,
+                rule_text TEXT NOT NULL,
+                occurrence_count INTEGER NOT NULL DEFAULT 0,
+                sessions_count INTEGER NOT NULL DEFAULT 0,
+                last_hit TEXT,
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                active INTEGER NOT NULL DEFAULT 1
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_signals_session ON signals(session_id);
+            CREATE INDEX IF NOT EXISTS idx_signals_check_type ON signals(check_type, file_path);
+            CREATE INDEX IF NOT EXISTS idx_signals_timestamp ON signals(timestamp);
+            CREATE INDEX IF NOT EXISTS idx_rules_active ON rules(active);"
+        ),
     ])
 }
 
@@ -94,12 +127,12 @@ mod tests {
         // Verify tables exist
         let count: i64 = conn
             .query_row(
-                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('nodes', 'edges', 'metadata')",
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('nodes', 'edges', 'metadata', 'signals', 'rules')",
                 [],
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(count, 3);
+        assert_eq!(count, 5);
     }
 
     #[test]
