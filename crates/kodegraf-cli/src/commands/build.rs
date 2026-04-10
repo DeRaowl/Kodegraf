@@ -1,15 +1,13 @@
 use anyhow::{Context, Result};
+use kodegraf_core::build;
 use kodegraf_core::config::Config;
 use kodegraf_core::graph::GraphStore;
-
-use super::init;
 
 pub fn run() -> Result<()> {
     let repo_root = std::env::current_dir().context("Failed to get current directory")?;
     let config_path = Config::config_path(&repo_root);
     let db_path = Config::graph_db_path(&repo_root);
 
-    // Check if initialized
     if !config_path.exists() {
         anyhow::bail!(
             "Kodegraf is not initialized in this project.\n\
@@ -17,33 +15,56 @@ pub fn run() -> Result<()> {
         );
     }
 
-    let _config = Config::load(&config_path)?;
+    let config = Config::load(&config_path)?;
     let store = GraphStore::open(&db_path)?;
 
-    // TODO: Phase B — wire tree-sitter parsing here
-    // For now, just update metadata to mark that a build happened
-    store.set_metadata("last_built", &chrono_now())?;
-    store.set_metadata("build_type", "full")?;
+    println!("Building knowledge graph...");
+    let result = build::full_build(&repo_root, &config, &store)?;
 
     let stats = store.get_stats()?;
+
+    println!();
     println!("Build complete.");
+    println!("  Files parsed:  {}", result.files_parsed);
+    println!("  Files skipped: {}", result.files_skipped);
     println!("  Nodes: {}", stats.total_nodes);
     println!("  Edges: {}", stats.total_edges);
-    println!("  Languages: {}", if stats.languages.is_empty() {
-        "(none — parser not yet wired)".to_string()
-    } else {
-        stats.languages.join(", ")
-    });
+    println!(
+        "  Languages: {}",
+        if stats.languages.is_empty() {
+            "(none)".to_string()
+        } else {
+            stats.languages.join(", ")
+        }
+    );
 
     Ok(())
 }
 
-/// Simple timestamp without pulling in the chrono crate.
-fn chrono_now() -> String {
-    // Use std::time for a basic ISO-ish timestamp
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    format!("{}", now)
+pub fn run_update() -> Result<()> {
+    let repo_root = std::env::current_dir().context("Failed to get current directory")?;
+    let config_path = Config::config_path(&repo_root);
+    let db_path = Config::graph_db_path(&repo_root);
+
+    if !config_path.exists() {
+        anyhow::bail!(
+            "Kodegraf is not initialized in this project.\n\
+             Run `kodegraf init` first."
+        );
+    }
+
+    let config = Config::load(&config_path)?;
+    let store = GraphStore::open(&db_path)?;
+
+    println!("Updating knowledge graph (incremental)...");
+    let result = build::incremental_update(&repo_root, &config, &store, "HEAD~1")?;
+
+    println!();
+    println!("Update complete.");
+    println!("  Files parsed:  {}", result.files_parsed);
+    println!("  Files skipped: {}", result.files_skipped);
+    println!("  Nodes created: {}", result.nodes_created);
+    println!("  Edges created: {}", result.edges_created);
+
+    Ok(())
 }

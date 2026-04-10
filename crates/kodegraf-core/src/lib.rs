@@ -1,7 +1,10 @@
+pub mod build;
 pub mod config;
 pub mod graph;
 pub mod models;
+pub mod parser;
 pub mod schema;
+pub mod walker;
 
 #[cfg(test)]
 mod tests {

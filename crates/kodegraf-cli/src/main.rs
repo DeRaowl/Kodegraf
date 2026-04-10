@@ -86,26 +86,11 @@ fn main() -> anyhow::Result<()> {
         Commands::Init => commands::init::run(),
         Commands::Build => commands::build::run(),
         Commands::Status => commands::status::run(),
-        Commands::Update => {
-            eprintln!("kodegraf update — not yet implemented (Phase B)");
-            Ok(())
-        }
-        Commands::Find { query } => {
-            eprintln!("kodegraf find '{}' — not yet implemented (Phase B)", query);
-            Ok(())
-        }
-        Commands::Deps { file } => {
-            eprintln!("kodegraf deps '{}' — not yet implemented (Phase B)", file);
-            Ok(())
-        }
-        Commands::Dependents { file } => {
-            eprintln!("kodegraf dependents '{}' — not yet implemented (Phase B)", file);
-            Ok(())
-        }
-        Commands::Impact => {
-            eprintln!("kodegraf impact — not yet implemented (Phase B)");
-            Ok(())
-        }
+        Commands::Update => commands::build::run_update(),
+        Commands::Find { query } => commands::find::run(&query),
+        Commands::Deps { file } => commands::deps::run(&file),
+        Commands::Dependents { file } => commands::dependents::run(&file),
+        Commands::Impact => commands::impact::run(),
         Commands::Check { file } => {
             eprintln!("kodegraf check '{}' — not yet implemented (Phase C)", file);
             Ok(())
