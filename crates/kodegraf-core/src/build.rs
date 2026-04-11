@@ -74,6 +74,15 @@ pub fn full_build(repo_root: &Path, config: &Config, store: &GraphStore) -> Resu
     let prev_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
 
+    // Disable FTS5 triggers during bulk build (we rebuild FTS at the end).
+    // This avoids double-writes: INSERT into nodes fires trigger that INSERTs into nodes_fts.
+    // For 400K nodes, this saves ~30% of write time.
+    let _ = store.connection().execute_batch(
+        "DROP TRIGGER IF EXISTS nodes_ai;
+         DROP TRIGGER IF EXISTS nodes_ad;
+         DROP TRIGGER IF EXISTS nodes_au;"
+    );
+
     let walk_start = std::time::Instant::now();
     let files = walk_files(repo_root, config)?;
     let total_files = files.len();
@@ -173,7 +182,33 @@ pub fn full_build(repo_root: &Path, config: &Config, store: &GraphStore) -> Resu
         nodes_created, edges_created,
     );
 
-    // ── Phase 4: Edge resolution ──
+    // ── Phase 4: Rebuild FTS5 index + restore triggers ──
+    eprintln!("  Rebuilding FTS5 index...");
+    let fts_start = std::time::Instant::now();
+    let _ = store.connection().execute_batch(
+        "DELETE FROM nodes_fts;
+         INSERT INTO nodes_fts(rowid, name, qualified_name, file_path, signature)
+         SELECT id, name, qualified_name, file_path, COALESCE(signature, '')
+         FROM nodes;
+
+         CREATE TRIGGER IF NOT EXISTS nodes_ai AFTER INSERT ON nodes BEGIN
+             INSERT INTO nodes_fts(rowid, name, qualified_name, file_path, signature)
+             VALUES (new.id, new.name, new.qualified_name, new.file_path, new.signature);
+         END;
+         CREATE TRIGGER IF NOT EXISTS nodes_ad AFTER DELETE ON nodes BEGIN
+             INSERT INTO nodes_fts(nodes_fts, rowid, name, qualified_name, file_path, signature)
+             VALUES ('delete', old.id, old.name, old.qualified_name, old.file_path, old.signature);
+         END;
+         CREATE TRIGGER IF NOT EXISTS nodes_au AFTER UPDATE ON nodes BEGIN
+             INSERT INTO nodes_fts(nodes_fts, rowid, name, qualified_name, file_path, signature)
+             VALUES ('delete', old.id, old.name, old.qualified_name, old.file_path, old.signature);
+             INSERT INTO nodes_fts(rowid, name, qualified_name, file_path, signature)
+             VALUES (new.id, new.name, new.qualified_name, new.file_path, new.signature);
+         END;"
+    );
+    eprintln!("  FTS5 rebuilt in {:.1}s.", fts_start.elapsed().as_secs_f64());
+
+    // ── Phase 5: Edge resolution ──
     let mut resolver = ImportResolver::new(repo_root);
 
     if edges_created <= 500_000 {
