@@ -5,10 +5,12 @@
 </p>
 
 <p align="center">
+  <a href="https://crates.io/crates/kodegraf-cli"><img src="https://img.shields.io/crates/v/kodegraf-cli.svg?style=flat-square" alt="crates.io"></a>
+  <a href="https://crates.io/crates/kodegraf-cli"><img src="https://img.shields.io/crates/d/kodegraf-cli.svg?style=flat-square" alt="downloads"></a>
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square" alt="MIT License"></a>
   <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/rust-1.75%2B-orange.svg?style=flat-square" alt="Rust 1.75+"></a>
   <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/MCP-compatible-green.svg?style=flat-square" alt="MCP"></a>
-  <a href="#"><img src="https://img.shields.io/badge/version-0.1.0-purple.svg?style=flat-square" alt="v0.1.0"></a>
+  <a href="https://github.com/DeRaowl/Kodegraf/releases"><img src="https://img.shields.io/github/v/release/DeRaowl/Kodegraf?style=flat-square" alt="Release"></a>
 </p>
 
 ---
@@ -172,14 +174,16 @@ kodegraf serve             # Start MCP server
 
 Run `kodegraf eval` for a full benchmark report. Example on a 37K-file monorepo:
 
-| Metric | Kodegraf (Rust) | code-review-graph (Python) |
-|--------|----------------|---------------------------|
-| Search avg latency | **23ms** | 471ms |
-| Search P99 latency | **200ms** | 2,314ms |
-| DB size | **1.5 GB** | 2.5 GB |
-| Nodes extracted | **390K** | 299K |
-| Build time (37K files) | **1:49** | 26+ min |
-| Incremental update | **191ms** | N/A |
+| Metric | Value |
+|--------|-------|
+| Search avg latency | **23ms** |
+| Search P99 latency | **200ms** |
+| Build time (37K files) | **1:49** |
+| Incremental update | **191ms** |
+| Nodes extracted | **390K** |
+| DB size | **1.5 GB** |
+| Search hit rate | **100%** |
+| Mean Reciprocal Rank | **0.90** |
 
 ## Development
 
@@ -209,6 +213,15 @@ cargo install --path crates/kodegraf-mcp
 5. **Auto-build**: Graph built during install, auto-rebuilt on session start if empty
 
 Also supports: Cursor, Windsurf, Zed, Continue.
+
+## Crates
+
+| Crate | crates.io | Description |
+|-------|-----------|-------------|
+| [kodegraf-cli](https://crates.io/crates/kodegraf-cli) | [![](https://img.shields.io/crates/v/kodegraf-cli.svg)](https://crates.io/crates/kodegraf-cli) | CLI binary (`kodegraf`) |
+| [kodegraf-mcp](https://crates.io/crates/kodegraf-mcp) | [![](https://img.shields.io/crates/v/kodegraf-mcp.svg)](https://crates.io/crates/kodegraf-mcp) | MCP server binary (`kodegraf-mcp`) |
+| [kodegraf-core](https://crates.io/crates/kodegraf-core) | [![](https://img.shields.io/crates/v/kodegraf-core.svg)](https://crates.io/crates/kodegraf-core) | Core library (graph, parser, signals) |
+| [kodegraf-checks](https://crates.io/crates/kodegraf-checks) | [![](https://img.shields.io/crates/v/kodegraf-checks.svg)](https://crates.io/crates/kodegraf-checks) | DiffGuard validation engine |
 
 ## Contributing
 
