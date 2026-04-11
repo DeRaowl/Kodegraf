@@ -14,4 +14,5 @@ kodegraf-core = { path = "../kodegraf-core" }
 kodegraf-checks = { path = "../kodegraf-checks" }
 clap = { workspace = true }
 anyhow = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }

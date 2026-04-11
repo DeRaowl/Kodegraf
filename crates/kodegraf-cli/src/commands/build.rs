@@ -68,3 +68,23 @@ pub fn run_update() -> Result<()> {
 
     Ok(())
 }
+
+/// Fast update for PostToolUse hooks — silent, skips edge resolution.
+pub fn run_fast_update() -> Result<()> {
+    let repo_root = kodegraf_core::config::find_repo_root()?;
+    let config_path = Config::config_path(&repo_root);
+    let db_path = Config::graph_db_path(&repo_root);
+
+    // Silently exit if not initialized — hooks shouldn't crash
+    if !config_path.exists() || !db_path.exists() {
+        return Ok(());
+    }
+
+    let config = Config::load(&config_path)?;
+    let store = GraphStore::open(&db_path)?;
+
+    // Silent — no stdout output so we don't pollute the AI conversation
+    build::fast_update(&repo_root, &config, &store)?;
+
+    Ok(())
+}

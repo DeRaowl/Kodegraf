@@ -19,8 +19,22 @@ pub struct BuildResult {
 }
 
 /// Run a full build: walk all files, parse, extract, and store in the graph.
+///
+/// Strategy (ported from code-review-graph):
+/// 1. Discover files via `git ls-files` (fast, skips node_modules/dist)
+/// 2. Parse each file with tree-sitter, extract nodes/edges
+/// 3. Batch commit every 200 files (keeps transactions short)
+/// 4. Post-build: resolve import edges, resolve call edges
 pub fn full_build(repo_root: &Path, config: &Config, store: &GraphStore) -> Result<BuildResult> {
+    let walk_start = std::time::Instant::now();
     let files = walk_files(repo_root, config)?;
+    let total_files = files.len();
+
+    eprintln!(
+        "Found {} parseable files in {:.1}s.",
+        total_files,
+        walk_start.elapsed().as_secs_f64()
+    );
 
     let mut files_parsed = 0;
     let mut files_skipped = 0;
@@ -30,9 +44,30 @@ pub fn full_build(repo_root: &Path, config: &Config, store: &GraphStore) -> Resu
     // Filesystem-based import resolver — resolves during extraction, not post-build
     let mut resolver = ImportResolver::new(repo_root);
 
+    // Batch commits every 200 files (like code-review-graph) to keep transactions short
+    let batch_size = 200;
+    let progress_interval = std::cmp::max(total_files / 20, 1);
+
     store.begin_transaction()?;
 
-    for file_path in &files {
+    for (i, file_path) in files.iter().enumerate() {
+        if i > 0 && i % progress_interval == 0 {
+            eprintln!(
+                "  [{}/{}] {:.0}% — {} nodes, {} edges",
+                i,
+                total_files,
+                (i as f64 / total_files as f64) * 100.0,
+                nodes_created,
+                edges_created,
+            );
+        }
+
+        // Commit batch every 200 files to avoid holding a giant transaction
+        if i > 0 && i % batch_size == 0 {
+            store.commit()?;
+            store.begin_transaction()?;
+        }
+
         let ext = match file_path.extension().and_then(|e| e.to_str()) {
             Some(e) => e,
             None => {
@@ -91,14 +126,36 @@ pub fn full_build(repo_root: &Path, config: &Config, store: &GraphStore) -> Resu
         files_parsed += 1;
     }
 
-    // Post-build: batch resolve import edges using filesystem probing.
-    // This is faster than per-edge resolution because the resolver caches results.
-    resolve_import_edges_batch(store, &mut resolver)?;
+    // Commit the parsing transaction before edge resolution
+    store.commit()?;
 
-    // Then resolve call edges and remaining imports using the graph
-    let _resolved = resolve_edges(store)?;
+    eprintln!(
+        "  Parsed {} files ({} skipped). {} nodes, {} edges.",
+        files_parsed, files_skipped, nodes_created, edges_created
+    );
 
-    // Update metadata
+    // Edge resolution: resolve raw import strings to actual file paths.
+    // Skip for very large repos (>500K edges) — the graph is still usable
+    // for find/search/exports, just deps/dependents may have unresolved paths.
+    if edges_created <= 500_000 {
+        eprintln!("  Resolving edges...");
+        store.begin_transaction()?;
+
+        resolve_import_edges_batch(store, &mut resolver)?;
+        let _resolved = resolve_edges(store)?;
+
+        store.commit()?;
+        eprintln!("  Edge resolution complete.");
+    } else {
+        eprintln!(
+            "  Skipping edge resolution ({} edges — too many). Use `kodegraf update` for incremental resolution.",
+            edges_created
+        );
+    }
+
+    // Update metadata in its own transaction
+    store.begin_transaction()?;
+
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -106,7 +163,6 @@ pub fn full_build(repo_root: &Path, config: &Config, store: &GraphStore) -> Resu
     store.set_metadata("last_built", &now.to_string())?;
     store.set_metadata("build_type", "full")?;
 
-    // Store git ref if available
     if let Ok(git_ref) = get_git_ref(repo_root) {
         store.set_metadata("git_ref", &git_ref)?;
     }
@@ -264,6 +320,143 @@ pub fn incremental_update(
         nodes_created,
         edges_created,
     })
+}
+
+/// Fast incremental update: re-parse only git-dirty files, skip edge resolution.
+/// Designed for PostToolUse hooks — must complete in <1s for single file changes.
+/// Silent (no stdout) so hook output doesn't pollute the AI conversation.
+pub fn fast_update(repo_root: &Path, _config: &Config, store: &GraphStore) -> Result<BuildResult> {
+    // Use git status for unstaged changes (faster than git diff HEAD~1)
+    let changed_files = get_dirty_files(repo_root)?;
+
+    if changed_files.is_empty() {
+        return Ok(BuildResult {
+            files_parsed: 0,
+            files_skipped: 0,
+            nodes_created: 0,
+            edges_created: 0,
+        });
+    }
+
+    let mut files_parsed = 0;
+    let mut files_skipped = 0;
+    let mut nodes_created = 0;
+    let mut edges_created = 0;
+
+    store.begin_transaction()?;
+
+    for rel_path in &changed_files {
+        let file_path = repo_root.join(rel_path);
+
+        if !file_path.exists() {
+            store.delete_file(rel_path)?;
+            files_parsed += 1;
+            continue;
+        }
+
+        let ext = match file_path.extension().and_then(|e| e.to_str()) {
+            Some(e) => e,
+            None => {
+                files_skipped += 1;
+                continue;
+            }
+        };
+
+        let lang = match language_for_extension(ext) {
+            Some(l) => l,
+            None => {
+                files_skipped += 1;
+                continue;
+            }
+        };
+
+        let source = match std::fs::read(&file_path) {
+            Ok(s) => s,
+            Err(_) => {
+                files_skipped += 1;
+                continue;
+            }
+        };
+
+        // Check file hash — skip if unchanged
+        let new_hash = {
+            use sha2::{Digest, Sha256};
+            let mut hasher = Sha256::new();
+            hasher.update(&source);
+            format!("{:x}", hasher.finalize())
+        };
+
+        if let Ok(Some(existing_node)) = store.get_node(rel_path) {
+            if existing_node.file_hash.as_deref() == Some(&new_hash) {
+                files_skipped += 1;
+                continue;
+            }
+        }
+
+        let tree = match parse_source(lang, &source) {
+            Some(t) => t,
+            None => {
+                files_skipped += 1;
+                continue;
+            }
+        };
+
+        store.delete_file(rel_path)?;
+
+        let result = extract_file(rel_path, &tree, &source, lang);
+
+        for node in &result.nodes {
+            store.upsert_node(node)?;
+            nodes_created += 1;
+        }
+
+        for edge in &result.edges {
+            store.insert_edge(edge)?;
+            edges_created += 1;
+        }
+
+        files_parsed += 1;
+    }
+
+    // Skip edge resolution — that's what makes this fast
+    // Skip metadata update for speed
+
+    store.commit()?;
+
+    Ok(BuildResult {
+        files_parsed,
+        files_skipped,
+        nodes_created,
+        edges_created,
+    })
+}
+
+/// Get files that are modified or untracked according to git status.
+fn get_dirty_files(repo_root: &Path) -> Result<Vec<String>> {
+    let output = std::process::Command::new("git")
+        .args(["status", "--porcelain", "--no-renames"])
+        .current_dir(repo_root)
+        .output()
+        .context("Failed to run git status")?;
+
+    if !output.status.success() {
+        return Ok(vec![]);
+    }
+
+    let files: Vec<String> = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| {
+            // git status --porcelain format: "XY filename"
+            // X = index status, Y = worktree status
+            if line.len() > 3 {
+                Some(line[3..].to_string())
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    Ok(files)
 }
 
 /// Batch resolve import edges using the filesystem resolver.

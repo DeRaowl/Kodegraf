@@ -111,6 +111,47 @@ pub fn migrations() -> Migrations<'static> {
             CREATE INDEX IF NOT EXISTS idx_signals_timestamp ON signals(timestamp);
             CREATE INDEX IF NOT EXISTS idx_rules_active ON rules(active);"
         ),
+        // v3: Recreate FTS5 with porter stemmer for better search
+        // "regions" will now match "region", "RegionStatusBar" etc.
+        M::up(
+            "DROP TABLE IF EXISTS nodes_fts;
+            DROP TRIGGER IF EXISTS nodes_ai;
+            DROP TRIGGER IF EXISTS nodes_ad;
+            DROP TRIGGER IF EXISTS nodes_au;
+
+            CREATE VIRTUAL TABLE nodes_fts USING fts5(
+                name,
+                qualified_name,
+                file_path,
+                signature,
+                content='nodes',
+                content_rowid='id',
+                tokenize='porter unicode61'
+            );
+
+            -- Repopulate from existing nodes
+            INSERT INTO nodes_fts(rowid, name, qualified_name, file_path, signature)
+            SELECT id, name, qualified_name, file_path, COALESCE(signature, '')
+            FROM nodes;
+
+            -- Triggers to keep FTS in sync
+            CREATE TRIGGER nodes_ai AFTER INSERT ON nodes BEGIN
+                INSERT INTO nodes_fts(rowid, name, qualified_name, file_path, signature)
+                VALUES (new.id, new.name, new.qualified_name, new.file_path, new.signature);
+            END;
+
+            CREATE TRIGGER nodes_ad AFTER DELETE ON nodes BEGIN
+                INSERT INTO nodes_fts(nodes_fts, rowid, name, qualified_name, file_path, signature)
+                VALUES ('delete', old.id, old.name, old.qualified_name, old.file_path, old.signature);
+            END;
+
+            CREATE TRIGGER nodes_au AFTER UPDATE ON nodes BEGIN
+                INSERT INTO nodes_fts(nodes_fts, rowid, name, qualified_name, file_path, signature)
+                VALUES ('delete', old.id, old.name, old.qualified_name, old.file_path, old.signature);
+                INSERT INTO nodes_fts(rowid, name, qualified_name, file_path, signature)
+                VALUES (new.id, new.name, new.qualified_name, new.file_path, new.signature);
+            END;"
+        ),
     ])
 }
 

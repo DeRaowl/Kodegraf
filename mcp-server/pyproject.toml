@@ -1,0 +1,13 @@
+[project]
+name = "kodegraf-mcp-server"
+version = "0.1.0"
+description = "MCP server for Kodegraf (delegates to Rust CLI)"
+requires-python = ">=3.10"
+dependencies = ["fastmcp>=0.1.0,<2"]
+
+[project.scripts]
+kodegraf-mcp-serve = "kodegraf_mcp:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

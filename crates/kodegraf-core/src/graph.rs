@@ -129,9 +129,23 @@ impl GraphStore {
     }
 
     /// Search nodes by name. Uses LIKE for reliable matching across all SQLite versions.
+    /// Search nodes using a 3-tier strategy (ported from code-review-graph):
+    /// 1. FTS5 MATCH with porter stemmer — handles natural language, stemming, camelCase
+    /// 2. LIKE pattern matching — handles exact substrings
+    /// 3. camelCase-aware split — handles "RegionsStatusBar" → "Region" + "Status" + "Bar"
     pub fn search_nodes(&self, query: &str, limit: usize) -> Result<Vec<GraphNode>> {
+        // Tier 1: FTS5 full-text search with porter stemmer
+        // "regions status bar" matches "RegionStatusBar" because porter stems "regions" → "region"
+        let fts_nodes = self.search_fts5(query, limit);
+        if let Ok(ref nodes) = fts_nodes {
+            if !nodes.is_empty() {
+                return fts_nodes;
+            }
+        }
+
+        // Tier 2: LIKE pattern matching (exact substring)
         let pattern = format!("%{}%", query);
-        let mut stmt = self.conn.prepare(
+        let like_nodes: Vec<GraphNode> = self.conn.prepare(
             "SELECT id, kind, name, qualified_name, file_path, line_start,
                     line_end, language, parent_name, params, return_type,
                     is_test, file_hash, signature, extra
@@ -143,10 +157,84 @@ impl GraphStore {
                      ELSE 2
                 END
              LIMIT ?3",
-        )?;
+        )?
+        .query_map(params![pattern, query, limit as i64], |row| Ok(row_to_node(row)))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
 
-        let nodes = stmt
-            .query_map(params![pattern, query, limit as i64], |row| Ok(row_to_node(row)))?
+        if !like_nodes.is_empty() {
+            return Ok(like_nodes);
+        }
+
+        // Tier 3: camelCase-aware split
+        // "RegionsStatusBar" → ["Regions", "Status", "Bar"] → each must appear in name
+        let camel_tokens = split_camel_case(query);
+        if camel_tokens.len() > 1 {
+            let conditions: Vec<String> = camel_tokens
+                .iter()
+                .enumerate()
+                .map(|(i, _)| format!("(name LIKE ?{0} OR qualified_name LIKE ?{0})", i + 1))
+                .collect();
+            let sql = format!(
+                "SELECT id, kind, name, qualified_name, file_path, line_start,
+                        line_end, language, parent_name, params, return_type,
+                        is_test, file_hash, signature, extra
+                 FROM nodes WHERE {} LIMIT ?{}",
+                conditions.join(" AND "),
+                camel_tokens.len() + 1
+            );
+            let mut stmt = self.conn.prepare(&sql)?;
+
+            let token_patterns: Vec<String> = camel_tokens.iter().map(|t| format!("%{}%", t)).collect();
+            let mut pv: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
+            for tp in &token_patterns {
+                pv.push(Box::new(tp.as_str()));
+            }
+            pv.push(Box::new(limit as i64));
+            let pr: Vec<&dyn rusqlite::types::ToSql> = pv.iter().map(|b| b.as_ref()).collect();
+
+            let nodes: Vec<GraphNode> = stmt
+                .query_map(pr.as_slice(), |row| Ok(row_to_node(row)))?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+
+            if !nodes.is_empty() {
+                return Ok(nodes);
+            }
+        }
+
+        Ok(vec![])
+    }
+
+    /// FTS5 full-text search with BM25 ranking.
+    /// The porter tokenizer stems words: "regions" → "region", "implemented" → "implement".
+    /// FTS5 can't split camelCase, so we also search the `name` column against
+    /// individual tokens with prefix matching.
+    fn search_fts5(&self, query: &str, limit: usize) -> Result<Vec<GraphNode>> {
+        // Build FTS5 query: split words, use prefix matching (word*) for partial matches
+        let tokens: Vec<&str> = query.split_whitespace().filter(|w| w.len() >= 2).collect();
+        if tokens.is_empty() {
+            return Ok(vec![]);
+        }
+
+        // Strategy: try each token with prefix matching (OR between tokens)
+        // "regions status bar" → "region* OR status* OR bar*"
+        // This gives us good recall — FTS5 porter stems "regions" → "region"
+        let fts_query = tokens
+            .iter()
+            .map(|w| format!("{}*", w.replace('"', "\"\"")))
+            .collect::<Vec<_>>()
+            .join(" OR ");
+
+        let sql = "SELECT n.id, n.kind, n.name, n.qualified_name, n.file_path, n.line_start,
+                          n.line_end, n.language, n.parent_name, n.params, n.return_type,
+                          n.is_test, n.file_hash, n.signature, n.extra
+                   FROM nodes_fts f
+                   JOIN nodes n ON n.id = f.rowid
+                   WHERE nodes_fts MATCH ?1
+                   ORDER BY f.rank
+                   LIMIT ?2";
+
+        let nodes: Vec<GraphNode> = self.conn.prepare(sql)?
+            .query_map(params![fts_query, limit as i64], |row| Ok(row_to_node(row)))?
             .collect::<std::result::Result<Vec<_>, _>>()?;
 
         Ok(nodes)
@@ -424,6 +512,32 @@ fn row_to_edge(row: &rusqlite::Row) -> GraphEdge {
         line: row.get_unwrap(5),
         extra: row.get_unwrap(6),
     }
+}
+
+/// Split a PascalCase/camelCase identifier into words.
+/// "RegionsStatusBar" → ["Regions", "Status", "Bar"]
+/// "getUserById" → ["get", "User", "By", "Id"]
+fn split_camel_case(s: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut current = String::new();
+
+    for ch in s.chars() {
+        if ch.is_uppercase() && !current.is_empty() {
+            words.push(current.clone());
+            current.clear();
+        }
+        current.push(ch);
+    }
+    if !current.is_empty() {
+        words.push(current);
+    }
+
+    // Only return if we actually split something
+    if words.len() <= 1 {
+        return vec![s.to_string()];
+    }
+
+    words
 }
 
 #[cfg(test)]

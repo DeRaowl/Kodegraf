@@ -1,6 +1,5 @@
 # Rust
 target/
-Cargo.lock
 
 # Kodegraf data
 .kodegraf/graph.db
@@ -8,9 +7,13 @@ Cargo.lock
 .kodegraf/graph.db-shm
 .kodegraf/graph.db.lock
 .kodegraf/vault/
+.kodegraf/mcp-*.log
 
-# TypeScript (legacy)
-.claude/
+# Python MCP server (development only)
+mcp-server/.venv/
+mcp-server/__pycache__/
+
+# TypeScript (legacy, being removed)
 node_modules/
 dist/
 *.tsbuildinfo

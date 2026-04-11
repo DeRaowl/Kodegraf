@@ -1,11 +1,13 @@
 use anyhow::Result;
+use kodegraf_core::config::Config;
+use kodegraf_core::graph::GraphStore;
 use kodegraf_core::platforms;
+use kodegraf_core::{build, config};
 
 pub fn run(platform_filter: Option<&str>, dry_run: bool) -> Result<()> {
-    let repo_root = kodegraf_core::config::find_repo_root()?;
+    let repo_root = config::find_repo_root()?;
 
     let platforms = if let Some(name) = platform_filter {
-        // Target a specific platform
         let all = platforms::all_platforms();
         let matched: Vec<_> = all.into_iter().filter(|p| p.name == name).collect();
         if matched.is_empty() {
@@ -18,7 +20,6 @@ pub fn run(platform_filter: Option<&str>, dry_run: bool) -> Result<()> {
         }
         matched
     } else {
-        // Auto-detect installed platforms
         platforms::detect_platforms()
     };
 
@@ -42,49 +43,99 @@ pub fn run(platform_filter: Option<&str>, dry_run: bool) -> Result<()> {
     println!();
 
     if dry_run {
-        println!("[dry-run] Would write the following configurations:");
+        println!("[dry-run] Would configure:");
         println!();
+        println!("  MCP configs:");
         for p in &platforms {
             let entry = platforms::mcp_server_entry();
-            println!("  {}: {}", p.display_name, serde_json::to_string_pretty(&entry)?);
+            println!("    {}: {}", p.display_name, serde_json::to_string_pretty(&entry)?);
         }
+        println!();
+        println!("  Instruction files: CLAUDE.md, AGENTS.md, .cursorrules, .windsurfrules");
+        println!("  Hooks: .claude/settings.json (PostToolUse + SessionStart)");
+        println!("  Skills: .claude/skills/ (4 workflow skills)");
+        println!("  Auto: init + build (if not already built)");
         println!();
         println!("Run without --dry-run to apply changes.");
         return Ok(());
     }
 
-    // Write MCP configs
+    // ── Step 1: Auto-init if not initialized ──
+    let config_path = Config::config_path(&repo_root);
+    let db_path = Config::graph_db_path(&repo_root);
+
+    let cfg = if config_path.exists() {
+        println!("Config: already initialized.");
+        Config::load(&config_path)?
+    } else {
+        println!("Initializing Kodegraf...");
+        let config_dir = Config::config_dir(&repo_root);
+        std::fs::create_dir_all(&config_dir)?;
+        let cfg = Config::detect(&repo_root)?;
+        cfg.save(&config_path)?;
+        println!("  Config: .kodegraf/config.toml ({})", cfg.scan.languages.join(", "));
+        cfg
+    };
+
+    // ── Step 2: Auto-build if graph is empty or missing ──
+    let needs_build = if db_path.exists() {
+        let store = GraphStore::open(&db_path)?;
+        let stats = store.get_stats()?;
+        stats.total_nodes == 0
+    } else {
+        true
+    };
+
+    if needs_build {
+        println!();
+        println!("Building knowledge graph...");
+        let store = GraphStore::open(&db_path)?;
+        let result = build::full_build(&repo_root, &cfg, &store)?;
+        let stats = store.get_stats()?;
+        println!(
+            "  {} files parsed → {} nodes, {} edges ({})",
+            result.files_parsed,
+            stats.total_nodes,
+            stats.total_edges,
+            if stats.languages.is_empty() { "no languages".to_string() } else { stats.languages.join(", ") }
+        );
+    } else {
+        println!("Graph: already built (use `kodegraf build` to rebuild).");
+    }
+    println!();
+
+    // ── Step 3: Write MCP configs ──
+    println!("MCP server configs:");
     for p in &platforms {
         let path = platforms::write_platform_config(p, &repo_root)?;
-        println!("  Configured {} → {}", p.display_name, path.display());
+        println!("  {} → {}", p.display_name, path.display());
     }
     println!();
 
-    // Write CLAUDE.md instructions
-    let claude_md_path = repo_root.join("CLAUDE.md");
-    let instructions = platforms::generate_claude_md_instructions();
-
-    if claude_md_path.exists() {
-        let existing = std::fs::read_to_string(&claude_md_path)?;
-        if !existing.contains("kodegraf_find") {
-            // Append instructions if not already present
-            let new_content = format!("{}\n\n{}", existing.trim_end(), instructions);
-            std::fs::write(&claude_md_path, new_content)?;
-            println!("  Updated CLAUDE.md with Kodegraf tool instructions");
-        } else {
-            println!("  CLAUDE.md already contains Kodegraf instructions (skipped)");
-        }
-    } else {
-        std::fs::write(&claude_md_path, &instructions)?;
-        println!("  Created CLAUDE.md with Kodegraf tool instructions");
+    // ── Step 4: Inject CLAUDE.md, AGENTS.md, .cursorrules, .windsurfrules ──
+    println!("Instruction files:");
+    let instruction_files = platforms::inject_all_instruction_files(&repo_root)?;
+    for file in &instruction_files {
+        println!("  {}", file);
     }
+    println!();
 
+    // ── Step 5: Write hooks ──
+    let hooks_path = platforms::write_hooks_config(&repo_root)?;
+    println!("Hooks: {}", hooks_path.display());
+    println!("  PostToolUse → kodegraf update --fast (on Edit|Write|Bash)");
+    println!("  SessionStart → kodegraf session-greeting");
     println!();
-    println!("Installation complete. Restart your AI coding tool to activate.");
+
+    // ── Step 6: Write skills ──
+    println!("Skills:");
+    let skills = platforms::write_skill_files(&repo_root)?;
+    for skill in &skills {
+        println!("  .claude/skills/{}", skill);
+    }
     println!();
-    println!("Next steps:");
-    println!("  kodegraf build     Build the knowledge graph");
-    println!("  kodegraf status    Verify the graph is populated");
+
+    println!("Done. Open Claude Code — Kodegraf is ready.");
 
     Ok(())
 }

@@ -22,7 +22,11 @@ enum Commands {
     /// Build the knowledge graph (full parse)
     Build,
     /// Incrementally update the graph (changed files only)
-    Update,
+    Update {
+        /// Fast mode: skip edge resolution, only re-parse changed files. For hook usage.
+        #[arg(long)]
+        fast: bool,
+    },
     /// Show graph statistics
     Status,
     /// Find a symbol by name
@@ -62,10 +66,18 @@ enum Commands {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Run evaluation benchmarks (token efficiency, search quality, performance)
+    Eval {
+        /// Output as JSON instead of markdown
+        #[arg(long)]
+        json: bool,
+    },
     /// Generate CLAUDE.md rules from failure patterns
     GenerateRules,
     /// Start the MCP server
     Serve,
+    /// Print graph stats for session start (used by Claude Code hooks)
+    SessionGreeting,
     /// Hook subcommands (for PostToolUse and SessionStart events)
     Hook {
         #[command(subcommand)]
@@ -88,13 +100,20 @@ fn main() -> anyhow::Result<()> {
         Commands::Init => commands::init::run(),
         Commands::Build => commands::build::run(),
         Commands::Status => commands::status::run(),
-        Commands::Update => commands::build::run_update(),
+        Commands::Update { fast } => {
+            if fast {
+                commands::build::run_fast_update()
+            } else {
+                commands::build::run_update()
+            }
+        }
         Commands::Find { query } => commands::find::run(&query),
         Commands::Deps { file } => commands::deps::run(&file),
         Commands::Dependents { file } => commands::dependents::run(&file),
         Commands::Impact => commands::impact::run(),
         Commands::Check { file } => commands::check::run(&file),
         Commands::Insights { json } => commands::insights::run(json),
+        Commands::Eval { json } => commands::eval::run(json),
         Commands::GenerateRules => commands::generate_rules::run(),
         Commands::Install { platform, dry_run } => {
             commands::install::run(platform.as_deref(), dry_run)
@@ -115,6 +134,7 @@ fn main() -> anyhow::Result<()> {
                 Err(e) => anyhow::bail!("Failed to start MCP server: {}. Is kodegraf-mcp in your PATH?", e),
             }
         }
+        Commands::SessionGreeting => commands::session_greeting::run(),
         Commands::Hook { event } => match event {
             HookEvent::PostToolUse => commands::hook::run_post_tool_use(),
             HookEvent::SessionStart => commands::hook::run_session_start(),
