@@ -92,14 +92,6 @@ pub fn full_build(repo_root: &Path, config: &Config, store: &GraphStore) -> Resu
             }
         };
 
-        let tree = match parse_source(lang, &source) {
-            Some(t) => t,
-            None => {
-                files_skipped += 1;
-                continue;
-            }
-        };
-
         // Compute repo-relative path
         let rel_path = file_path
             .strip_prefix(repo_root)
@@ -107,18 +99,37 @@ pub fn full_build(repo_root: &Path, config: &Config, store: &GraphStore) -> Resu
             .to_string_lossy()
             .to_string();
 
+        // Wrap parsing + extraction in catch_unwind to handle tree-sitter panics.
+        // Some malformed files cause tree-sitter to panic with out-of-bounds errors.
+        // We skip those files instead of crashing the entire build.
+        let parse_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let tree = parse_source(lang, &source)?;
+            let extracted = extract_file(&rel_path, &tree, &source, lang);
+            Some(extracted)
+        }));
+
+        let extracted = match parse_result {
+            Ok(Some(e)) => e,
+            Ok(None) => {
+                files_skipped += 1;
+                continue;
+            }
+            Err(_) => {
+                eprintln!("  Warning: skipped {} (parser panic)", rel_path);
+                files_skipped += 1;
+                continue;
+            }
+        };
+
         // Delete old data for this file
         store.delete_file(&rel_path)?;
 
-        // Extract and store
-        let result = extract_file(&rel_path, &tree, &source, lang);
-
-        for node in &result.nodes {
+        for node in &extracted.nodes {
             store.upsert_node(node)?;
             nodes_created += 1;
         }
 
-        for edge in &result.edges {
+        for edge in &extracted.edges {
             store.insert_edge(edge)?;
             edges_created += 1;
         }
@@ -274,25 +285,28 @@ pub fn incremental_update(
             }
         }
 
-        let tree = match parse_source(lang, &source) {
-            Some(t) => t,
-            None => {
+        let rel = rel_path.to_string();
+        let parse_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let tree = parse_source(lang, &source)?;
+            Some(extract_file(&rel, &tree, &source, lang))
+        }));
+
+        let extracted = match parse_result {
+            Ok(Some(e)) => e,
+            Ok(None) | Err(_) => {
                 files_skipped += 1;
                 continue;
             }
         };
 
-        // Delete old data and re-extract
         store.delete_file(rel_path)?;
 
-        let result = extract_file(rel_path, &tree, &source, lang);
-
-        for node in &result.nodes {
+        for node in &extracted.nodes {
             store.upsert_node(node)?;
             nodes_created += 1;
         }
 
-        for edge in &result.edges {
+        for edge in &extracted.edges {
             store.insert_edge(edge)?;
             edges_created += 1;
         }
