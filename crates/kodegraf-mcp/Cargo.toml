@@ -1,0 +1,21 @@
+[package]
+name = "kodegraf-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "MCP server binary for Kodegraf"
+
+[[bin]]
+name = "kodegraf-mcp"
+path = "src/main.rs"
+
+[dependencies]
+kodegraf-core = { path = "../kodegraf-core" }
+kodegraf-checks = { path = "../kodegraf-checks" }
+rusqlite = { workspace = true }
+tokio = { workspace = true }
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+rmcp = { version = "1.4.0", features = ["server", "transport-io"] }
+schemars = "1.2.1"

@@ -1,0 +1,23 @@
+# Rust
+target/
+
+# Kodegraf data
+.kodegraf/graph.db
+.kodegraf/graph.db-wal
+.kodegraf/graph.db-shm
+.kodegraf/graph.db.lock
+.kodegraf/vault/
+.kodegraf/mcp-*.log
+
+# Python MCP server (development only)
+mcp-server/.venv/
+mcp-server/__pycache__/
+
+# TypeScript (legacy, being removed)
+node_modules/
+dist/
+*.tsbuildinfo
+coverage/
+
+# OS
+.DS_Store

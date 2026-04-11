@@ -1,0 +1,57 @@
+[package]
+name = "kodegraf-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Core library: graph store, parser, signals, config"
+
+[features]
+default = ["lang-all"]
+lang-all = [
+    "lang-python", "lang-javascript", "lang-typescript",
+    "lang-go", "lang-rust", "lang-java", "lang-ruby",
+    "lang-c", "lang-cpp", "lang-csharp", "lang-scala",
+]
+lang-python = ["dep:tree-sitter-python"]
+lang-javascript = ["dep:tree-sitter-javascript"]
+lang-typescript = ["dep:tree-sitter-typescript"]
+lang-go = ["dep:tree-sitter-go"]
+lang-rust = ["dep:tree-sitter-rust"]
+lang-java = ["dep:tree-sitter-java"]
+lang-ruby = ["dep:tree-sitter-ruby"]
+lang-c = ["dep:tree-sitter-c"]
+lang-cpp = ["dep:tree-sitter-cpp"]
+lang-csharp = ["dep:tree-sitter-c-sharp"]
+lang-scala = ["dep:tree-sitter-scala"]
+
+# These grammars require tree-sitter 0.26+ and are disabled until core upgrade:
+# lang-php, lang-kotlin, lang-swift, lang-lua, lang-r, lang-dart, lang-perl, lang-solidity
+
+[dependencies]
+rusqlite = { workspace = true }
+rusqlite_migration = { workspace = true }
+tree-sitter = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = { workspace = true }
+thiserror = { workspace = true }
+anyhow = { workspace = true }
+ignore = { workspace = true }
+sha2 = { workspace = true }
+strsim = { workspace = true }
+
+# Tree-sitter grammars — all optional, activated by feature flags
+tree-sitter-python = { workspace = true, optional = true }
+tree-sitter-javascript = { workspace = true, optional = true }
+tree-sitter-typescript = { workspace = true, optional = true }
+tree-sitter-go = { workspace = true, optional = true }
+tree-sitter-rust = { workspace = true, optional = true }
+tree-sitter-java = { workspace = true, optional = true }
+tree-sitter-ruby = { workspace = true, optional = true }
+tree-sitter-c = { workspace = true, optional = true }
+tree-sitter-cpp = { workspace = true, optional = true }
+tree-sitter-c-sharp = { workspace = true, optional = true }
+tree-sitter-scala = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
