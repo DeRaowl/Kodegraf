@@ -1,4 +1,3 @@
-use std::process::Command;
 use std::time::Instant;
 
 use anyhow::Result;
@@ -31,11 +30,8 @@ pub fn run(json_output: bool) -> Result<()> {
     let search_quality = benchmark_search_quality(&store)?;
     let token_efficiency = benchmark_token_efficiency(&repo_root, &store)?;
 
-    // Check if code-review-graph is available for comparison
-    let crg_stats = get_crg_stats(&repo_root);
-
     if json_output {
-        let mut report = serde_json::json!({
+        let report = serde_json::json!({
             "build_performance": build_perf,
             "search_quality": search_quality,
             "token_efficiency": token_efficiency,
@@ -47,85 +43,12 @@ pub fn run(json_output: bool) -> Result<()> {
                 "languages": stats.languages,
             }
         });
-        if let Some(crg) = &crg_stats {
-            report.as_object_mut().unwrap().insert("code_review_graph".to_string(), crg.clone());
-        }
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
-        print_markdown_report(&stats, &build_perf, &search_quality, &token_efficiency, &crg_stats);
+        print_markdown_report(&stats, &build_perf, &search_quality, &token_efficiency);
     }
 
     Ok(())
-}
-
-// ── code-review-graph comparison ──
-
-fn get_crg_stats(repo_root: &std::path::Path) -> Option<serde_json::Value> {
-    let crg_db = repo_root.join(".code-review-graph").join("graph.db");
-    if !crg_db.exists() {
-        return None;
-    }
-
-    let db_size = std::fs::metadata(&crg_db).ok()?.len();
-
-    // Query code-review-graph's DB directly
-    let output = Command::new("sqlite3")
-        .args([
-            crg_db.to_str()?,
-            "SELECT \
-                (SELECT count(*) FROM nodes), \
-                (SELECT count(*) FROM edges), \
-                (SELECT count(DISTINCT file_path) FROM nodes), \
-                (SELECT count(*) FROM nodes WHERE kind='Function'), \
-                (SELECT count(*) FROM nodes WHERE kind='Class');",
-        ])
-        .output()
-        .ok()?;
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let parts: Vec<&str> = stdout.trim().split('|').collect();
-    if parts.len() < 5 { return None; }
-
-    let nodes: i64 = parts[0].parse().unwrap_or(0);
-    let edges: i64 = parts[1].parse().unwrap_or(0);
-    let files: i64 = parts[2].parse().unwrap_or(0);
-    let functions: i64 = parts[3].parse().unwrap_or(0);
-    let classes: i64 = parts[4].parse().unwrap_or(0);
-
-    // Search benchmark on CRG
-    let crg_search_times = benchmark_crg_search(&crg_db);
-
-    Some(serde_json::json!({
-        "total_nodes": nodes,
-        "total_edges": edges,
-        "files": files,
-        "functions": functions,
-        "classes": classes,
-        "db_size_mb": db_size / 1_048_576,
-        "search_avg_ms": crg_search_times.0,
-        "search_p99_ms": crg_search_times.1,
-    }))
-}
-
-fn benchmark_crg_search(crg_db: &std::path::Path) -> (f64, f64) {
-    let queries = ["useState", "render", "export", "handleClick", "test"];
-    let mut times = Vec::new();
-
-    for q in &queries {
-        let start = Instant::now();
-        let _ = Command::new("sqlite3")
-            .args([
-                crg_db.to_str().unwrap_or(""),
-                &format!("SELECT name FROM nodes WHERE name LIKE '%{}%' LIMIT 10;", q),
-            ])
-            .output();
-        times.push(start.elapsed().as_secs_f64() * 1000.0);
-    }
-
-    times.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let avg = times.iter().sum::<f64>() / times.len() as f64;
-    let p99 = times.last().copied().unwrap_or(0.0);
-    ((avg * 10.0).round() / 10.0, (p99 * 10.0).round() / 10.0)
 }
 
 // ── Build Performance ──
@@ -331,54 +254,8 @@ fn print_markdown_report(
     build: &BuildPerformance,
     search: &SearchQuality,
     tokens: &TokenEfficiency,
-    crg: &Option<serde_json::Value>,
 ) {
-    println!("# Kodegraf vs code-review-graph — Benchmark Report\n");
-
-    // Side-by-side comparison table
-    if let Some(crg) = crg {
-        println!("## Head-to-Head Comparison\n");
-        println!("| Metric | Kodegraf (Rust) | code-review-graph (Python) | Winner |");
-        println!("|--------|----------------|---------------------------|--------|");
-
-        let crg_nodes = crg["total_nodes"].as_i64().unwrap_or(0);
-        let crg_edges = crg["total_edges"].as_i64().unwrap_or(0);
-        let crg_files = crg["files"].as_i64().unwrap_or(0);
-        let crg_db_mb = crg["db_size_mb"].as_u64().unwrap_or(0);
-        let crg_search_avg = crg["search_avg_ms"].as_f64().unwrap_or(0.0);
-        let crg_search_p99 = crg["search_p99_ms"].as_f64().unwrap_or(0.0);
-
-        let winner = |kg: f64, crg: f64, lower_is_better: bool| -> &'static str {
-            if lower_is_better {
-                if kg < crg { "Kodegraf" } else if crg < kg { "code-review-graph" } else { "Tie" }
-            } else {
-                if kg > crg { "Kodegraf" } else if crg > kg { "code-review-graph" } else { "Tie" }
-            }
-        };
-
-        println!("| Files indexed | {} | {} | {} |",
-            stats.files, crg_files,
-            winner(stats.files as f64, crg_files as f64, false));
-        println!("| Total nodes | {} | {} | {} |",
-            stats.total_nodes, crg_nodes,
-            winner(stats.total_nodes as f64, crg_nodes as f64, false));
-        println!("| Total edges | {} | {} | {} |",
-            stats.total_edges, crg_edges,
-            winner(stats.total_edges as f64, crg_edges as f64, false));
-        println!("| DB size | {}MB | {}MB | {} |",
-            build.db_size_mb, crg_db_mb,
-            winner(build.db_size_mb as f64, crg_db_mb as f64, true));
-        println!("| Search avg latency | {:.1}ms | {:.1}ms | {} |",
-            build.search_avg_ms, crg_search_avg,
-            winner(build.search_avg_ms, crg_search_avg, true));
-        println!("| Search P99 latency | {:.1}ms | {:.1}ms | {} |",
-            build.search_p99_ms, crg_search_p99,
-            winner(build.search_p99_ms, crg_search_p99, true));
-        println!("| Incremental update | {:.0}ms | N/A (Python) | Kodegraf |", build.incremental_update_ms);
-        println!("| Language | Rust | Python | Kodegraf |");
-        println!("| MCP SDK | rmcp (official) | FastMCP (official) | Tie |");
-        println!();
-    }
+    println!("# Kodegraf Benchmark Report\n");
 
     println!("## Graph Statistics\n");
     println!("| Metric | Value |");
