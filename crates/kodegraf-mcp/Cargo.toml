@@ -13,8 +13,8 @@ name = "kodegraf-mcp"
 path = "src/main.rs"
 
 [dependencies]
-kodegraf-core = { path = "../kodegraf-core", version = "0.1.0" }
-kodegraf-checks = { path = "../kodegraf-checks", version = "0.1.0" }
+kodegraf-core = { path = "../kodegraf-core", version = "0.1.1" }
+kodegraf-checks = { path = "../kodegraf-checks", version = "0.1.1" }
 rusqlite = { workspace = true }
 tokio = { workspace = true }
 anyhow = { workspace = true }

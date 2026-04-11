@@ -9,7 +9,7 @@ description = "Kodegraf DiffGuard — 12 validation checks for AI-written code"
 readme = "../../README.md"
 
 [dependencies]
-kodegraf-core = { path = "../kodegraf-core", version = "0.1.0" }
+kodegraf-core = { path = "../kodegraf-core", version = "0.1.1" }
 rusqlite = { workspace = true }
 thiserror = { workspace = true }
 anyhow = { workspace = true }
