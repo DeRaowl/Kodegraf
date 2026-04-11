@@ -3,10 +3,13 @@ name = "kodegraf-checks"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "DiffGuard validation engine: check implementations"
+repository.workspace = true
+homepage.workspace = true
+description = "Kodegraf DiffGuard — 12 validation checks for AI-written code"
+readme = "../../README.md"
 
 [dependencies]
-kodegraf-core = { path = "../kodegraf-core" }
+kodegraf-core = { path = "../kodegraf-core", version = "0.1.0" }
 rusqlite = { workspace = true }
 thiserror = { workspace = true }
 anyhow = { workspace = true }
