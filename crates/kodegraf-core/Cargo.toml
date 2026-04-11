@@ -3,7 +3,10 @@ name = "kodegraf-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Core library: graph store, parser, signals, config"
+repository.workspace = true
+homepage.workspace = true
+description = "Kodegraf core — graph store, tree-sitter parser, signals, config"
+readme = "../../README.md"
 
 [features]
 default = ["lang-all"]

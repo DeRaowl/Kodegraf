@@ -3,15 +3,18 @@ name = "kodegraf-mcp"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "MCP server binary for Kodegraf"
+repository.workspace = true
+homepage.workspace = true
+description = "Kodegraf MCP server — 10 code intelligence tools for Claude Code, Cursor, etc."
+readme = "../../README.md"
 
 [[bin]]
 name = "kodegraf-mcp"
 path = "src/main.rs"
 
 [dependencies]
-kodegraf-core = { path = "../kodegraf-core" }
-kodegraf-checks = { path = "../kodegraf-checks" }
+kodegraf-core = { path = "../kodegraf-core", version = "0.1.0" }
+kodegraf-checks = { path = "../kodegraf-checks", version = "0.1.0" }
 rusqlite = { workspace = true }
 tokio = { workspace = true }
 anyhow = { workspace = true }

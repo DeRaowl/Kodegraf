@@ -6,7 +6,11 @@ resolver = "2"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-repository = "https://github.com/DeRaowl/kodegraf"
+repository = "https://github.com/DeRaowl/Kodegraf"
+homepage = "https://github.com/DeRaowl/Kodegraf"
+documentation = "https://github.com/DeRaowl/Kodegraf#readme"
+keywords = ["mcp", "code-intelligence", "tree-sitter", "knowledge-graph", "ai-coding"]
+categories = ["development-tools", "command-line-utilities"]
 
 [workspace.dependencies]
 # Core

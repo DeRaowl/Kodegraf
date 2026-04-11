@@ -17,12 +17,24 @@ AI coding tools re-read your entire codebase on every task. Kodegraf fixes that.
 
 ## Quick Start
 
+### Install (pick one)
+
 ```bash
-# Install from source
+# Option 1: One-line installer (downloads pre-built binary)
+curl -fsSL https://raw.githubusercontent.com/DeRaowl/Kodegraf/main/install.sh | bash
+
+# Option 2: From crates.io
+cargo install kodegraf-cli kodegraf-mcp
+
+# Option 3: From source
+git clone https://github.com/DeRaowl/Kodegraf.git && cd Kodegraf
 cargo install --path crates/kodegraf-cli
 cargo install --path crates/kodegraf-mcp
+```
 
-# Set up in any git repo (one command does everything)
+### Set up in your project
+
+```bash
 cd your-project
 kodegraf install
 ```
