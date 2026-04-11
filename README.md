@@ -19,31 +19,22 @@ AI coding tools re-read your entire codebase on every task. Kodegraf fixes that.
 
 ## Quick Start
 
-### Install (pick one)
-
 ```bash
-# Option 1: One-line installer (downloads pre-built binary)
-curl -fsSL https://raw.githubusercontent.com/DeRaowl/Kodegraf/main/install.sh | bash
+# Step 1: Install the binaries (once, ever — pick one method)
+cargo install kodegraf-cli kodegraf-mcp          # from crates.io
+# OR: curl -fsSL https://raw.githubusercontent.com/DeRaowl/Kodegraf/main/install.sh | bash
 
-# Option 2: From crates.io
-cargo install kodegraf-cli kodegraf-mcp
-
-# Option 3: From source
-git clone https://github.com/DeRaowl/Kodegraf.git && cd Kodegraf
-cargo install --path crates/kodegraf-cli
-cargo install --path crates/kodegraf-mcp
-```
-
-### Set up in your project
-
-```bash
+# Step 2: Set up in your project (once per repo)
 cd your-project
 kodegraf install
+
+# Step 3: Open your AI coding tool
+claude    # or cursor, windsurf, zed
 ```
 
-That's it. Open Claude Code — Kodegraf is ready. No manual `build` needed.
+**Both steps are required.** Step 1 puts the binaries on your machine. Step 2 builds the knowledge graph and configures your AI tool to use it. Without Step 2, your AI tool won't know Kodegraf exists.
 
-`install` auto-detects your AI coding tools, builds the knowledge graph, writes MCP config, injects CLAUDE.md instructions, configures hooks, and creates workflow skills. Restart your editor after installing.
+`kodegraf install` does everything automatically: builds the graph, writes MCP config, injects CLAUDE.md instructions, configures hooks, and creates workflow skills. Restart your editor after installing.
 
 ## How It Works
 
