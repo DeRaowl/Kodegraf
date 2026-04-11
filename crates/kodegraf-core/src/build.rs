@@ -1,11 +1,13 @@
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 use anyhow::{Context, Result};
 
 use crate::config::Config;
 use crate::graph::GraphStore;
-use crate::parser::extractor::extract_file;
-use crate::parser::languages::{language_for_extension, parse_source};
+use crate::parser::extractor::{extract_file, ExtractionResult};
+use crate::parser::languages::{language_for_extension, parse_source, SupportedLanguage};
 use crate::resolver::ImportResolver;
 use crate::walker::walk_files;
 
@@ -18,152 +20,172 @@ pub struct BuildResult {
     pub edges_created: usize,
 }
 
-/// Run a full build: walk all files, parse, extract, and store in the graph.
+/// Number of parallel parse workers. Matches code-review-graph's default.
+fn num_workers() -> usize {
+    std::thread::available_parallelism()
+        .map(|n| n.get().min(8))
+        .unwrap_or(4)
+}
+
+/// Parsed file ready to store in the graph.
+struct ParsedFile {
+    rel_path: String,
+    result: ExtractionResult,
+}
+
+/// Parse a single file: read → tree-sitter parse → extract nodes/edges.
+/// Returns None if file should be skipped. Catches panics.
+fn parse_one_file(
+    file_path: &std::path::Path,
+    repo_root: &std::path::Path,
+    lang: SupportedLanguage,
+) -> Option<ParsedFile> {
+    let source = std::fs::read(file_path).ok()?;
+    let rel_path = file_path
+        .strip_prefix(repo_root)
+        .unwrap_or(file_path)
+        .to_string_lossy()
+        .to_string();
+
+    let parse_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let tree = parse_source(lang, &source)?;
+        Some(extract_file(&rel_path, &tree, &source, lang))
+    }));
+
+    match parse_result {
+        Ok(Some(result)) => Some(ParsedFile { rel_path, result }),
+        Ok(None) => None,
+        Err(_) => {
+            eprintln!("  Warning: skipped {} (parser panic)", rel_path);
+            None
+        }
+    }
+}
+
+/// Run a full build with parallel parsing.
 ///
-/// Strategy (ported from code-review-graph):
-/// 1. Discover files via `git ls-files` (fast, skips node_modules/dist)
-/// 2. Parse each file with tree-sitter, extract nodes/edges
-/// 3. Batch commit every 200 files (keeps transactions short)
-/// 4. Post-build: resolve import edges, resolve call edges
+/// Pipeline:
+/// 1. Discover files via `git ls-files` (fast)
+/// 2. Parse + extract in parallel threads (N workers, each with own Parser)
+/// 3. Store results sequentially (SQLite single-writer)
+/// 4. Resolve import edges
 pub fn full_build(repo_root: &Path, config: &Config, store: &GraphStore) -> Result<BuildResult> {
-    // Suppress panic output — catch_unwind handles panics gracefully,
-    // but the default hook still prints the noisy backtrace.
+    // Suppress panic output from tree-sitter
     let prev_hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {})); // silent
+    std::panic::set_hook(Box::new(|_| {}));
+
     let walk_start = std::time::Instant::now();
     let files = walk_files(repo_root, config)?;
     let total_files = files.len();
+    let workers = num_workers();
 
     eprintln!(
-        "Found {} parseable files in {:.1}s.",
+        "Found {} parseable files in {:.1}s. Parsing with {} threads.",
         total_files,
-        walk_start.elapsed().as_secs_f64()
+        walk_start.elapsed().as_secs_f64(),
+        workers,
     );
+
+    // Pre-filter: only files with known language extensions
+    let parseable: Vec<(&std::path::Path, SupportedLanguage)> = files
+        .iter()
+        .filter_map(|fp| {
+            let ext = fp.extension()?.to_str()?;
+            let lang = language_for_extension(ext)?;
+            Some((fp.as_path(), lang))
+        })
+        .collect();
+
+    let parseable_count = parseable.len();
+    let skipped_by_ext = total_files - parseable_count;
+
+    // ── Phase 2+3: Parse in parallel, store interleaved ──
+    // Parse threads send results through a channel.
+    // Main thread reads from channel and stores to SQLite (single-writer).
+    // This overlaps CPU (parsing) with disk I/O (storing).
+    let parse_start = std::time::Instant::now();
+    let progress = AtomicUsize::new(0);
+    let progress_interval = std::cmp::max(parseable_count / 20, 1);
 
     let mut files_parsed = 0;
-    let mut files_skipped = 0;
     let mut nodes_created = 0;
     let mut edges_created = 0;
-
-    // Filesystem-based import resolver — resolves during extraction, not post-build
-    let mut resolver = ImportResolver::new(repo_root);
-
-    // Batch commits every 200 files (like code-review-graph) to keep transactions short
     let batch_size = 200;
-    let progress_interval = std::cmp::max(total_files / 20, 1);
 
-    store.begin_transaction()?;
+    let (tx, rx) = std::sync::mpsc::sync_channel::<ParsedFile>(workers * 4);
 
-    for (i, file_path) in files.iter().enumerate() {
-        if i > 0 && i % progress_interval == 0 {
-            eprintln!(
-                "  [{}/{}] {:.0}% — {} nodes, {} edges",
-                i,
-                total_files,
-                (i as f64 / total_files as f64) * 100.0,
-                nodes_created,
-                edges_created,
-            );
+    // Spawn parse threads
+    std::thread::scope(|s| {
+        // Producer threads: parse files and send through channel
+        let chunk_size = (parseable_count + workers - 1) / workers;
+        for chunk in parseable.chunks(chunk_size) {
+            let tx = tx.clone();
+            let progress_ref = &progress;
+            s.spawn(move || {
+                for &(file_path, lang) in chunk {
+                    if let Some(pf) = parse_one_file(file_path, repo_root, lang) {
+                        let _ = tx.send(pf);
+                    }
+                    let done = progress_ref.fetch_add(1, Ordering::Relaxed) + 1;
+                    if done % progress_interval == 0 {
+                        eprintln!(
+                            "  [{}/{}] {:.0}%",
+                            done, parseable_count,
+                            done as f64 / parseable_count as f64 * 100.0,
+                        );
+                    }
+                }
+            });
+        }
+        drop(tx); // Close sender — rx.iter() will end when all senders dropped
+
+        // Consumer: store results to SQLite on main thread
+        store.begin_transaction().unwrap();
+
+        for pf in rx.iter() {
+            if files_parsed > 0 && files_parsed % batch_size == 0 {
+                store.commit().unwrap();
+                store.begin_transaction().unwrap();
+            }
+
+            store.delete_file(&pf.rel_path).unwrap();
+
+            for node in &pf.result.nodes {
+                store.upsert_node(node).unwrap();
+                nodes_created += 1;
+            }
+            for edge in &pf.result.edges {
+                store.insert_edge(edge).unwrap();
+                edges_created += 1;
+            }
+            files_parsed += 1;
         }
 
-        // Commit batch every 200 files to avoid holding a giant transaction
-        if i > 0 && i % batch_size == 0 {
-            store.commit()?;
-            store.begin_transaction()?;
-        }
+        store.commit().unwrap();
+    });
 
-        let ext = match file_path.extension().and_then(|e| e.to_str()) {
-            Some(e) => e,
-            None => {
-                files_skipped += 1;
-                continue;
-            }
-        };
-
-        let lang = match language_for_extension(ext) {
-            Some(l) => l,
-            None => {
-                files_skipped += 1;
-                continue;
-            }
-        };
-
-        let source = match std::fs::read(file_path) {
-            Ok(s) => s,
-            Err(_) => {
-                files_skipped += 1;
-                continue;
-            }
-        };
-
-        // Compute repo-relative path
-        let rel_path = file_path
-            .strip_prefix(repo_root)
-            .unwrap_or(file_path)
-            .to_string_lossy()
-            .to_string();
-
-        // Wrap parsing + extraction in catch_unwind to handle tree-sitter panics.
-        // Some malformed files cause tree-sitter to panic with out-of-bounds errors.
-        // We skip those files instead of crashing the entire build.
-        let parse_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let tree = parse_source(lang, &source)?;
-            let extracted = extract_file(&rel_path, &tree, &source, lang);
-            Some(extracted)
-        }));
-
-        let extracted = match parse_result {
-            Ok(Some(e)) => e,
-            Ok(None) => {
-                files_skipped += 1;
-                continue;
-            }
-            Err(_) => {
-                eprintln!("  Warning: skipped {} (parser panic)", rel_path);
-                files_skipped += 1;
-                continue;
-            }
-        };
-
-        // Delete old data for this file
-        store.delete_file(&rel_path)?;
-
-        for node in &extracted.nodes {
-            store.upsert_node(node)?;
-            nodes_created += 1;
-        }
-
-        for edge in &extracted.edges {
-            store.insert_edge(edge)?;
-            edges_created += 1;
-        }
-
-        files_parsed += 1;
-    }
-
-    // Commit the parsing transaction before edge resolution
-    store.commit()?;
+    let files_skipped = total_files - files_parsed;
 
     eprintln!(
-        "  Parsed {} files ({} skipped). {} nodes, {} edges.",
-        files_parsed, files_skipped, nodes_created, edges_created
+        "  Parsed+stored {} files ({} skipped) in {:.1}s. {} nodes, {} edges.",
+        files_parsed, files_skipped,
+        parse_start.elapsed().as_secs_f64(),
+        nodes_created, edges_created,
     );
 
-    // Edge resolution: resolve raw import strings to actual file paths.
-    // Skip for very large repos (>500K edges) — the graph is still usable
-    // for find/search/exports, just deps/dependents may have unresolved paths.
+    // ── Phase 4: Edge resolution ──
+    let mut resolver = ImportResolver::new(repo_root);
+
     if edges_created <= 500_000 {
         eprintln!("  Resolving edges...");
         store.begin_transaction()?;
-
         resolve_import_edges_batch(store, &mut resolver)?;
         let _resolved = resolve_edges(store)?;
-
         store.commit()?;
         eprintln!("  Edge resolution complete.");
     } else {
         eprintln!(
-            "  Skipping edge resolution ({} edges — too many). Use `kodegraf update` for incremental resolution.",
+            "  Skipping edge resolution ({} edges). Use `kodegraf update` for incremental.",
             edges_created
         );
     }
@@ -171,20 +193,17 @@ pub fn full_build(repo_root: &Path, config: &Config, store: &GraphStore) -> Resu
     // Restore default panic handler
     std::panic::set_hook(prev_hook);
 
-    // Update metadata in its own transaction
+    // Update metadata
     store.begin_transaction()?;
-
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
     store.set_metadata("last_built", &now.to_string())?;
     store.set_metadata("build_type", "full")?;
-
     if let Ok(git_ref) = get_git_ref(repo_root) {
         store.set_metadata("git_ref", &git_ref)?;
     }
-
     store.commit()?;
 
     Ok(BuildResult {
