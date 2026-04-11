@@ -1,0 +1,103 @@
+{
+  "version": "1.0",
+  "project": {
+    "name": "kodegraf",
+    "root": ".",
+    "description": ""
+  },
+  "scan": {
+    "include": [
+      "src/**",
+      "package.json"
+    ],
+    "exclude": [
+      "node_modules",
+      "dist",
+      ".next",
+      ".nuxt",
+      "coverage",
+      "*.test.*",
+      "*.spec.*",
+      "__tests__",
+      "__mocks__"
+    ],
+    "languages": [
+      "typescript"
+    ],
+    "max_file_size_kb": 500,
+    "follow_symlinks": false
+  },
+  "frameworks": {
+    "detect": true,
+    "overrides": {
+      "testing": "vitest"
+    }
+  },
+  "features": {
+    "detection": "import_analysis",
+    "manual_overrides": {}
+  },
+  "layers": {
+    "frontend": [
+      "src/components/**",
+      "src/pages/**",
+      "src/routes/*.tsx"
+    ],
+    "backend": [
+      "src/lib/*.server.*",
+      "src/routes/api.*",
+      "src/server/**"
+    ],
+    "shared": [
+      "src/types/**",
+      "src/utils/**"
+    ],
+    "test": [
+      "__tests__/**",
+      "*.spec.*",
+      "*.test.*"
+    ],
+    "config": [
+      "prisma/**",
+      "*.config.*",
+      "package.json"
+    ]
+  },
+  "test_mapping": {
+    "convention": "co-located",
+    "patterns": []
+  },
+  "boundaries": {
+    "enforce": false,
+    "allowed_cross_imports": []
+  },
+  "check": {
+    "severity": {
+      "import-exists": "error",
+      "export-exists": "error",
+      "model-name": "error",
+      "enum-value": "error",
+      "fn-signature": "warning",
+      "fn-exists": "warning",
+      "type-field": "warning",
+      "boundary": "warning",
+      "test-exists": "info",
+      "env-var-defined": "info",
+      "deprecated": "warning"
+    },
+    "ignore": []
+  },
+  "vault": {
+    "output_dir": ".kodegraf/vault",
+    "include_mermaid": true,
+    "include_hallucinations": true,
+    "slug_style": "dash"
+  },
+  "git": {
+    "use_blame": true,
+    "recent_window_days": 7,
+    "stale_threshold_days": 90
+  },
+  "cross_language_edges": [],
+  "plugins": []
+}

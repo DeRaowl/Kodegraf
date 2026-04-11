@@ -1,0 +1,22 @@
+[scan]
+include = ["**/*"]
+exclude = [
+    "node_modules",
+    ".git",
+    "target",
+    "dist",
+    "build",
+    "__pycache__",
+    ".venv",
+    "vendor",
+]
+languages = [
+    "javascript",
+    "rust",
+    "typescript",
+]
+
+[checks.severities]
+
+[boundaries]
+rules = []

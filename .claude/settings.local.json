@@ -1,0 +1,52 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm view:*)",
+      "mcp__plugin_compound-engineering_context7__resolve-library-id",
+      "WebSearch",
+      "WebFetch(domain:www.npmjs.com)",
+      "mcp__plugin_compound-engineering_context7__query-docs",
+      "WebFetch(domain:github.com)",
+      "WebFetch(domain:raw.githubusercontent.com)",
+      "WebFetch(domain:docs.tree-sitter-language-pack.kreuzberg.dev)",
+      "Bash(python3 -c \"import json,sys; d=json.load\\(sys.stdin\\); items=sorted\\(d.items\\(\\),key=lambda x:x[1],reverse=True\\); [print\\(f''''{k}: {v}''''\\) for k,v in items[:5]]\")",
+      "Bash(curl -s https://api.github.com/repos/WiseLibs/better-sqlite3/releases/latest)",
+      "Bash(python3 -c \":*)",
+      "Bash(npm pack:*)",
+      "Bash(npm search:*)",
+      "Bash(git checkout:*)",
+      "Bash(npm install:*)",
+      "Bash(npm run:*)",
+      "Bash(npm test:*)",
+      "Bash(node bin/kodegraf.mjs --help)",
+      "Bash(npx tsc:*)",
+      "Bash(git add:*)",
+      "Bash(git rm:*)",
+      "Bash(git reset:*)",
+      "Bash(git commit:*)",
+      "Bash(node:*)",
+      "Read(//private/tmp/test-kodegraf/**)",
+      "Bash(/Users/rahulm/Documents/workspace/Kodegraf/bin/kodegraf.mjs init:*)",
+      "Bash(npx vitest:*)",
+      "Skill(update-config)",
+      "Bash(chmod:*)",
+      "Bash(find /Users/rahulm/Documents/workspace/frontend/apps/percy/src -name *.ts -o -name *.tsx -o -name *.js -o -name *.jsx)",
+      "Bash(ls ~/.claude/projects/-Users-rahulm-Documents-workspace-frontend-apps-percy/memory/kodegraf_*)",
+      "Bash(rm:*)",
+      "Read(//Users/rahulm/.claude/**)",
+      "Read(//Users/rahulm/.claude/projects/**)",
+      "Bash(find ~/.claude/projects/-Users-rahulm-Documents-workspace-Kodegraf -name *.jsonl -type f)",
+      "Bash(python3 -m json.tool)",
+      "Bash(python3 -c \"import sys,json; d=json.loads\\(sys.stdin.read\\(\\)\\); print\\(json.dumps\\({k:type\\(v\\).__name__ for k,v in d.items\\(\\)}, indent=2\\)\\)\")",
+      "mcp__kodegraf__kodegraf_search",
+      "Bash(ls -la ~/.claude/projects/-Users-rahulm-Documents-workspace-Kodegraf/*.jsonl)",
+      "Bash(env)",
+      "Bash(npx tsup:*)",
+      "Bash(find test/unit/commands -name insights* -type f)"
+    ]
+  },
+  "enableAllProjectMcpServers": true,
+  "enabledMcpjsonServers": [
+    "launchdarkly"
+  ]
+}

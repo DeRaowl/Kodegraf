@@ -1,3 +1,4 @@
+pub mod benchmark;
 pub mod build;
 pub mod check;
 pub mod deps;

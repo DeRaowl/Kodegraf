@@ -66,6 +66,11 @@ enum Commands {
         #[arg(long)]
         dry_run: bool,
     },
+    /// A/B token benchmark: same question with and without Kodegraf
+    Benchmark {
+        /// The question to test
+        question: String,
+    },
     /// Run evaluation benchmarks (token efficiency, search quality, performance)
     Eval {
         /// Output as JSON instead of markdown
@@ -113,6 +118,7 @@ fn main() -> anyhow::Result<()> {
         Commands::Impact => commands::impact::run(),
         Commands::Check { file } => commands::check::run(&file),
         Commands::Insights { json } => commands::insights::run(json),
+        Commands::Benchmark { question } => commands::benchmark::run(&question),
         Commands::Eval { json } => commands::eval::run(json),
         Commands::GenerateRules => commands::generate_rules::run(),
         Commands::Install { platform, dry_run } => {
