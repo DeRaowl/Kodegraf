@@ -75,6 +75,42 @@ pub struct InsightsParams {
     pub detail_level: Option<String>,
 }
 
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+pub struct MinimalContextParams {
+    #[schemars(description = "What you are doing (e.g. 'review PR', 'debug login timeout')")]
+    pub task: Option<String>,
+}
+
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+pub struct QueryGraphParams {
+    #[schemars(description = "Query pattern: callers_of, callees_of, imports_of, importers_of, tests_for, file_summary")]
+    pub pattern: String,
+    #[schemars(description = "Target: function name, file path, or qualified name")]
+    pub target: String,
+}
+
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+pub struct DetectChangesParams {
+    #[schemars(description = "Git ref to diff against (default: HEAD~1)")]
+    pub base: Option<String>,
+}
+
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+pub struct FindLargeParams {
+    #[schemars(description = "Minimum line count to flag (default: 50)")]
+    pub min_lines: Option<i64>,
+    #[schemars(description = "Filter by kind: Function, Class, File")]
+    pub kind: Option<String>,
+    #[schemars(description = "Filter by file path substring")]
+    pub file_pattern: Option<String>,
+}
+
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+pub struct DeadCodeParams {
+    #[schemars(description = "Filter by kind: Function or Class")]
+    pub kind: Option<String>,
+}
+
 // ── Server ──
 
 #[derive(Clone)]
@@ -243,6 +279,36 @@ impl KodegrafServer {
     fn kodegraf_insights(&self, Parameters(_params): Parameters<InsightsParams>) -> String {
         let store = match self.store.lock() { Ok(s) => s, Err(e) => return format!("Error: {}", e) };
         tools::handlers::handle_insights_inner(&store)
+    }
+
+    #[tool(description = "Ultra-compact context (~100 tokens). Call this FIRST for any task. Returns graph stats, key entities, and which tool to call next.")]
+    fn kodegraf_context(&self, Parameters(params): Parameters<MinimalContextParams>) -> String {
+        let store = match self.store.lock() { Ok(s) => s, Err(e) => return format!("Error: {}", e) };
+        tools::handlers::handle_minimal_context(&store, &self.repo_root, params.task.as_deref())
+    }
+
+    #[tool(description = "Query code relationships: callers_of, callees_of, imports_of, importers_of, tests_for, file_summary. More precise than Grep for tracing code paths.")]
+    fn kodegraf_query(&self, Parameters(params): Parameters<QueryGraphParams>) -> String {
+        let store = match self.store.lock() { Ok(s) => s, Err(e) => return format!("Error: {}", e) };
+        tools::handlers::handle_query_graph(&params.pattern, &params.target, &store)
+    }
+
+    #[tool(description = "Risk-scored change analysis. Maps git diff to affected functions, test gaps, and review priorities.")]
+    fn kodegraf_changes(&self, Parameters(params): Parameters<DetectChangesParams>) -> String {
+        let store = match self.store.lock() { Ok(s) => s, Err(e) => return format!("Error: {}", e) };
+        tools::handlers::handle_detect_changes(&store, &self.repo_root, params.base.as_deref())
+    }
+
+    #[tool(description = "Find functions or classes exceeding a line-count threshold. For decomposition audits and code quality.")]
+    fn kodegraf_large(&self, Parameters(params): Parameters<FindLargeParams>) -> String {
+        let store = match self.store.lock() { Ok(s) => s, Err(e) => return format!("Error: {}", e) };
+        tools::handlers::handle_find_large(&store, params.min_lines, params.kind.as_deref(), params.file_pattern.as_deref())
+    }
+
+    #[tool(description = "Find unreferenced functions/classes — no callers, no tests, not imported. Helps clean up dead code.")]
+    fn kodegraf_dead_code(&self, Parameters(params): Parameters<DeadCodeParams>) -> String {
+        let store = match self.store.lock() { Ok(s) => s, Err(e) => return format!("Error: {}", e) };
+        tools::handlers::handle_dead_code(&store, params.kind.as_deref())
     }
 }
 

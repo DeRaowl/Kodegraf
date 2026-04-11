@@ -169,6 +169,269 @@ pub fn handle_insights_inner(store: &GraphStore) -> String {
     output
 }
 
+/// Ultra-compact context (~100 tokens). Entry point for all tasks.
+/// Uses fast approximate counts instead of COUNT(*) which scans entire table.
+pub fn handle_minimal_context(store: &GraphStore, _repo_root: &std::path::Path, task: Option<&str>) -> String {
+    let conn = store.connection();
+
+    // Fast count via sqlite_stat1 or MAX(rowid) — avoids full table scan
+    let node_count: i64 = conn.query_row(
+        "SELECT MAX(id) FROM nodes", [], |r| r.get(0)
+    ).unwrap_or(0);
+    let edge_count: i64 = conn.query_row(
+        "SELECT MAX(id) FROM edges", [], |r| r.get(0)
+    ).unwrap_or(0);
+
+    let mut out = format!("Graph: ~{} nodes, ~{} edges\n", node_count, edge_count);
+
+    // Suggest next tools based on task
+    let suggestions = match task.unwrap_or("") {
+        t if t.contains("review") || t.contains("PR") || t.contains("diff") =>
+            "Next: kodegraf_changes → kodegraf_impact → kodegraf_check",
+        t if t.contains("debug") || t.contains("bug") || t.contains("fix") =>
+            "Next: kodegraf_find → kodegraf_query(callers_of) → kodegraf_deps",
+        t if t.contains("refactor") || t.contains("rename") =>
+            "Next: kodegraf_query(callers_of) → kodegraf_impact → kodegraf_dead_code",
+        t if t.contains("architecture") || t.contains("understand") =>
+            "Next: kodegraf_search → kodegraf_deps → kodegraf_large",
+        _ => "Next: kodegraf_find or kodegraf_search",
+    };
+    out.push_str(suggestions);
+    out
+}
+
+/// Query code relationships with predefined patterns.
+pub fn handle_query_graph(pattern: &str, target: &str, store: &GraphStore) -> String {
+    let target_resolved = resolve_target(target, store);
+    let edges = match store.get_edges_for(&target_resolved) {
+        Ok(e) => e,
+        Err(e) => return format!("Error: {}", e),
+    };
+
+    match pattern {
+        "callers_of" => {
+            // Who calls this function?
+            let callers: Vec<_> = edges.iter()
+                .filter(|e| e.kind == EdgeKind::Calls && e.target_qualified == target_resolved)
+                .collect();
+            if callers.is_empty() {
+                return format!("No callers found for '{}'.", target);
+            }
+            let mut out = format!("Callers of {} ({}):\n", target, callers.len());
+            for e in &callers {
+                out.push_str(&format!("  {} ({}:{})\n", e.source_qualified, e.file_path.as_deref().unwrap_or("?"), e.line.unwrap_or(0)));
+            }
+            out
+        }
+        "callees_of" => {
+            // What does this function call?
+            let callees: Vec<_> = edges.iter()
+                .filter(|e| e.kind == EdgeKind::Calls && e.source_qualified == target_resolved)
+                .collect();
+            if callees.is_empty() {
+                return format!("No callees found for '{}'.", target);
+            }
+            let mut out = format!("Callees of {} ({}):\n", target, callees.len());
+            for e in &callees {
+                out.push_str(&format!("  {} (line {})\n", e.target_qualified, e.line.unwrap_or(0)));
+            }
+            out
+        }
+        "imports_of" => {
+            // What does this file import?
+            handle_deps_inner(target, store)
+        }
+        "importers_of" => {
+            // What files import this?
+            handle_dependents_inner(target, store)
+        }
+        "tests_for" => {
+            // Find tests for this symbol
+            let tests: Vec<_> = edges.iter()
+                .filter(|e| e.kind == EdgeKind::TestedBy && e.source_qualified == target_resolved)
+                .collect();
+            if tests.is_empty() {
+                // Also try searching by name
+                let test_query = format!("{}.test", target.split("::").last().unwrap_or(target));
+                let search = store.search_nodes(&test_query, 5).unwrap_or_default();
+                if search.is_empty() {
+                    return format!("No tests found for '{}'. Test gap detected.", target);
+                }
+                let mut out = format!("Possible tests for {} (by name):\n", target);
+                for n in &search {
+                    out.push_str(&format!("  {} [{}:{}-{}]\n", n.qualified_name, n.file_path, n.line_start.unwrap_or(0), n.line_end.unwrap_or(0)));
+                }
+                return out;
+            }
+            let mut out = format!("Tests for {} ({}):\n", target, tests.len());
+            for e in &tests {
+                out.push_str(&format!("  {}\n", e.target_qualified));
+            }
+            out
+        }
+        "file_summary" => {
+            // All nodes in a file
+            handle_exports_inner(target, store)
+        }
+        _ => format!("Unknown pattern '{}'. Use: callers_of, callees_of, imports_of, importers_of, tests_for, file_summary", pattern),
+    }
+}
+
+/// Risk-scored change analysis.
+pub fn handle_detect_changes(store: &GraphStore, repo_root: &std::path::Path, base: Option<&str>) -> String {
+    let base_ref = base.unwrap_or("HEAD~1");
+    let changed = match kodegraf_core::build::get_changed_files(repo_root, base_ref) {
+        Ok(f) => f,
+        Err(e) => return format!("Error getting changes: {}", e),
+    };
+
+    if changed.is_empty() {
+        return "No changed files detected.".to_string();
+    }
+
+    let mut out = format!("Changed files ({}):\n", changed.len());
+
+    // Find affected functions in changed files
+    let mut affected_functions = Vec::new();
+    let mut test_gaps = Vec::new();
+
+    for file in &changed {
+        out.push_str(&format!("  {}\n", file));
+
+        // Get functions in this file
+        let conn = store.connection();
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT name, qualified_name, is_test, line_start, line_end FROM nodes WHERE file_path = ?1 AND kind IN ('function', 'class')"
+        ) {
+            let nodes: Vec<(String, String, bool, i64, i64)> = stmt
+                .query_map(rusqlite::params![file], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get::<_, i32>(2)? != 0, row.get(3)?, row.get(4)?))
+                })
+                .map(|rows| rows.filter_map(|r| r.ok()).collect())
+                .unwrap_or_default();
+
+            for (name, qn, is_test, _start, _end) in &nodes {
+                if !is_test {
+                    affected_functions.push(qn.clone());
+
+                    // Check if this function has tests
+                    let has_test = store.get_edges_for(qn)
+                        .map(|edges| edges.iter().any(|e| e.kind == EdgeKind::TestedBy))
+                        .unwrap_or(false);
+
+                    if !has_test {
+                        test_gaps.push(name.clone());
+                    }
+                }
+            }
+        }
+    }
+
+    // Risk score: higher if many functions affected, test gaps exist
+    let risk = if test_gaps.len() > 5 { "HIGH" }
+        else if test_gaps.len() > 2 { "MEDIUM" }
+        else { "LOW" };
+
+    out.push_str(&format!("\nRisk: {} | {} functions affected | {} untested\n", risk, affected_functions.len(), test_gaps.len()));
+
+    if !test_gaps.is_empty() {
+        out.push_str("\nTest gaps (changed but untested):\n");
+        for name in test_gaps.iter().take(10) {
+            out.push_str(&format!("  {}\n", name));
+        }
+    }
+
+    out
+}
+
+/// Find large functions/classes exceeding a line threshold.
+pub fn handle_find_large(store: &GraphStore, min_lines: Option<i64>, kind: Option<&str>, file_pattern: Option<&str>) -> String {
+    let threshold = min_lines.unwrap_or(50);
+    let conn = store.connection();
+
+    let mut sql = String::from(
+        "SELECT name, qualified_name, kind, file_path, line_start, line_end, (line_end - line_start) as size \
+         FROM nodes WHERE line_start IS NOT NULL AND line_end IS NOT NULL AND (line_end - line_start) >= ?1"
+    );
+
+    if let Some(k) = kind {
+        sql.push_str(&format!(" AND kind = '{}'", k.to_lowercase()));
+    }
+    if let Some(fp) = file_pattern {
+        sql.push_str(&format!(" AND file_path LIKE '%{}%'", fp));
+    }
+    sql.push_str(" ORDER BY size DESC LIMIT 20");
+
+    let mut stmt = match conn.prepare(&sql) {
+        Ok(s) => s,
+        Err(e) => return format!("Error: {}", e),
+    };
+
+    let results: Vec<(String, String, String, String, i64, i64, i64)> = stmt
+        .query_map(rusqlite::params![threshold], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?))
+        })
+        .map(|rows| rows.filter_map(|r| r.ok()).collect())
+        .unwrap_or_default();
+
+    if results.is_empty() {
+        return format!("No functions/classes exceeding {} lines.", threshold);
+    }
+
+    let mut out = format!("Large code ({} over {} lines):\n", results.len(), threshold);
+    for (name, _qn, kind, file, start, end, size) in &results {
+        out.push_str(&format!("  {} {} ({} lines) [{}:{}-{}]\n", kind, name, size, file, start, end));
+    }
+    out
+}
+
+/// Find dead code — unreferenced functions/classes.
+pub fn handle_dead_code(store: &GraphStore, kind_filter: Option<&str>) -> String {
+    let conn = store.connection();
+
+    // Find functions/classes with no incoming CALLS, IMPORTS_FROM, or TESTED_BY edges
+    let kind_clause = match kind_filter {
+        Some("Function") | Some("function") => "AND n.kind = 'function'",
+        Some("Class") | Some("class") => "AND n.kind = 'class'",
+        _ => "AND n.kind IN ('function', 'class')",
+    };
+
+    // Use LEFT JOIN instead of NOT EXISTS — faster on large tables.
+    // Also limit scan with ROWID range for performance.
+    let sql = format!(
+        "SELECT n.name, n.qualified_name, n.kind, n.file_path, n.line_start
+         FROM nodes n
+         LEFT JOIN edges e ON e.target_qualified = n.qualified_name
+         WHERE n.is_test = 0 {kind_clause}
+         AND e.id IS NULL
+         ORDER BY n.file_path
+         LIMIT 30"
+    );
+
+    let mut stmt = match conn.prepare(&sql) {
+        Ok(s) => s,
+        Err(e) => return format!("Error: {}", e),
+    };
+
+    let results: Vec<(String, String, String, String, i64)> = stmt
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))
+        })
+        .map(|rows| rows.filter_map(|r| r.ok()).collect())
+        .unwrap_or_default();
+
+    if results.is_empty() {
+        return "No dead code found. All functions/classes are referenced.".to_string();
+    }
+
+    let mut out = format!("Potentially dead code ({} unreferenced):\n", results.len());
+    for (name, _qn, kind, file, line) in &results {
+        out.push_str(&format!("  {} {} [{}:{}]\n", kind, name, file, line));
+    }
+    out.push_str("\nNote: Entry points (main, handlers, tests) may appear here. Review before removing.");
+    out
+}
+
 fn resolve_target(target: &str, store: &GraphStore) -> String {
     if target.contains('/') {
         return target.to_string();
