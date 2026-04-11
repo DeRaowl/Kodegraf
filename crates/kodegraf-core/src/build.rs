@@ -26,6 +26,10 @@ pub struct BuildResult {
 /// 3. Batch commit every 200 files (keeps transactions short)
 /// 4. Post-build: resolve import edges, resolve call edges
 pub fn full_build(repo_root: &Path, config: &Config, store: &GraphStore) -> Result<BuildResult> {
+    // Suppress panic output — catch_unwind handles panics gracefully,
+    // but the default hook still prints the noisy backtrace.
+    let prev_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {})); // silent
     let walk_start = std::time::Instant::now();
     let files = walk_files(repo_root, config)?;
     let total_files = files.len();
@@ -163,6 +167,9 @@ pub fn full_build(repo_root: &Path, config: &Config, store: &GraphStore) -> Resu
             edges_created
         );
     }
+
+    // Restore default panic handler
+    std::panic::set_hook(prev_hook);
 
     // Update metadata in its own transaction
     store.begin_transaction()?;
