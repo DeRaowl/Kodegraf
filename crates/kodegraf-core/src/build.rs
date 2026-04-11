@@ -20,11 +20,18 @@ pub struct BuildResult {
     pub edges_created: usize,
 }
 
-/// Number of parallel parse workers. Matches code-review-graph's default.
+/// Number of parallel parse workers.
+/// Set KODEGRAF_WORKERS=N to override. Default: 1 (serial, safest).
+/// Parallel mode (>1) can cause C-level aborts in tree-sitter on some files.
 fn num_workers() -> usize {
-    std::thread::available_parallelism()
-        .map(|n| n.get().min(8))
-        .unwrap_or(4)
+    std::env::var("KODEGRAF_WORKERS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or_else(|| {
+            // Default to serial — safest for all repos.
+            // Parallel is opt-in via KODEGRAF_WORKERS=8
+            1
+        })
 }
 
 /// Parsed file ready to store in the graph.
@@ -35,12 +42,23 @@ struct ParsedFile {
 
 /// Parse a single file: read → tree-sitter parse → extract nodes/edges.
 /// Returns None if file should be skipped. Catches panics.
+/// Max file size to parse. Files larger than this are skipped to avoid
+/// tree-sitter C-level crashes (abort/segfault) on minified or generated files.
+const MAX_PARSE_SIZE: usize = 1_000_000; // 1MB
+
 fn parse_one_file(
     file_path: &std::path::Path,
     repo_root: &std::path::Path,
     lang: SupportedLanguage,
 ) -> Option<ParsedFile> {
     let source = std::fs::read(file_path).ok()?;
+
+    // Skip very large files — these are usually minified/generated and
+    // can crash tree-sitter's C parser with out-of-bounds or abort.
+    if source.len() > MAX_PARSE_SIZE {
+        return None;
+    }
+
     let rel_path = file_path
         .strip_prefix(repo_root)
         .unwrap_or(file_path)
@@ -121,57 +139,64 @@ pub fn full_build(repo_root: &Path, config: &Config, store: &GraphStore) -> Resu
     let mut edges_created = 0;
     let batch_size = 200;
 
-    let (tx, rx) = std::sync::mpsc::sync_channel::<ParsedFile>(workers * 4);
+    store.begin_transaction()?;
 
-    // Spawn parse threads
-    std::thread::scope(|s| {
-        // Producer threads: parse files and send through channel
-        let chunk_size = (parseable_count + workers - 1) / workers;
-        for chunk in parseable.chunks(chunk_size) {
-            let tx = tx.clone();
-            let progress_ref = &progress;
-            s.spawn(move || {
-                for &(file_path, lang) in chunk {
-                    if let Some(pf) = parse_one_file(file_path, repo_root, lang) {
-                        let _ = tx.send(pf);
+    if workers > 1 {
+        // Parallel mode: parse in threads, store via channel
+        let (tx, rx) = std::sync::mpsc::sync_channel::<ParsedFile>(workers * 4);
+
+        std::thread::scope(|s| {
+            let chunk_size = (parseable_count + workers - 1) / workers;
+            for chunk in parseable.chunks(chunk_size) {
+                let tx = tx.clone();
+                let progress_ref = &progress;
+                s.spawn(move || {
+                    for &(file_path, lang) in chunk {
+                        if let Some(pf) = parse_one_file(file_path, repo_root, lang) {
+                            let _ = tx.send(pf);
+                        }
+                        let done = progress_ref.fetch_add(1, Ordering::Relaxed) + 1;
+                        if done % progress_interval == 0 {
+                            eprintln!("  [{}/{}] {:.0}%", done, parseable_count,
+                                done as f64 / parseable_count as f64 * 100.0);
+                        }
                     }
-                    let done = progress_ref.fetch_add(1, Ordering::Relaxed) + 1;
-                    if done % progress_interval == 0 {
-                        eprintln!(
-                            "  [{}/{}] {:.0}%",
-                            done, parseable_count,
-                            done as f64 / parseable_count as f64 * 100.0,
-                        );
-                    }
+                });
+            }
+            drop(tx);
+
+            for pf in rx.iter() {
+                if files_parsed > 0 && files_parsed % batch_size == 0 {
+                    store.commit().unwrap();
+                    store.begin_transaction().unwrap();
                 }
-            });
-        }
-        drop(tx); // Close sender — rx.iter() will end when all senders dropped
-
-        // Consumer: store results to SQLite on main thread
-        store.begin_transaction().unwrap();
-
-        for pf in rx.iter() {
+                store.delete_file(&pf.rel_path).unwrap();
+                for node in &pf.result.nodes { store.upsert_node(node).unwrap(); nodes_created += 1; }
+                for edge in &pf.result.edges { store.insert_edge(edge).unwrap(); edges_created += 1; }
+                files_parsed += 1;
+            }
+        });
+    } else {
+        // Serial mode (default, safest — avoids C-level tree-sitter crashes in threads)
+        for (i, &(file_path, lang)) in parseable.iter().enumerate() {
+            if i > 0 && i % progress_interval == 0 {
+                eprintln!("  [{}/{}] {:.0}%", i, parseable_count,
+                    i as f64 / parseable_count as f64 * 100.0);
+            }
             if files_parsed > 0 && files_parsed % batch_size == 0 {
-                store.commit().unwrap();
-                store.begin_transaction().unwrap();
+                store.commit()?;
+                store.begin_transaction()?;
             }
-
-            store.delete_file(&pf.rel_path).unwrap();
-
-            for node in &pf.result.nodes {
-                store.upsert_node(node).unwrap();
-                nodes_created += 1;
+            if let Some(pf) = parse_one_file(file_path, repo_root, lang) {
+                store.delete_file(&pf.rel_path)?;
+                for node in &pf.result.nodes { store.upsert_node(node)?; nodes_created += 1; }
+                for edge in &pf.result.edges { store.insert_edge(edge)?; edges_created += 1; }
+                files_parsed += 1;
             }
-            for edge in &pf.result.edges {
-                store.insert_edge(edge).unwrap();
-                edges_created += 1;
-            }
-            files_parsed += 1;
         }
+    }
 
-        store.commit().unwrap();
-    });
+    store.commit()?;
 
     let files_skipped = total_files - files_parsed;
 
@@ -223,6 +248,22 @@ pub fn full_build(repo_root: &Path, config: &Config, store: &GraphStore) -> Resu
             "  Skipping edge resolution ({} edges). Use `kodegraf update` for incremental.",
             edges_created
         );
+    }
+
+    // ── Phase 6: Flow detection ──
+    // Only for repos < 50K nodes (too slow for very large repos)
+    if nodes_created > 0 && nodes_created <= 50_000 {
+        eprintln!("  Detecting execution flows...");
+        let flow_start = std::time::Instant::now();
+        match crate::flows::detect_flows(store, 8) {
+            Ok(flows) => {
+                let stored = crate::flows::store_flows(store, &flows).unwrap_or(0);
+                eprintln!("  {} flows detected in {:.1}s.", stored, flow_start.elapsed().as_secs_f64());
+            }
+            Err(e) => eprintln!("  Flow detection skipped: {}", e),
+        }
+    } else if nodes_created > 50_000 {
+        eprintln!("  Skipping flow detection (large repo). Run `kodegraf flows` separately.");
     }
 
     // Restore default panic handler

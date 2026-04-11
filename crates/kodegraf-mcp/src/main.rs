@@ -111,6 +111,20 @@ pub struct DeadCodeParams {
     pub kind: Option<String>,
 }
 
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+pub struct ListFlowsParams {
+    #[schemars(description = "Sort by: criticality, depth, node_count (default: criticality)")]
+    pub sort_by: Option<String>,
+    #[schemars(description = "Max flows to return (default: 20)")]
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+pub struct AffectedFlowsParams {
+    #[schemars(description = "Git ref to diff against (default: HEAD~1)")]
+    pub base: Option<String>,
+}
+
 // ── Server ──
 
 #[derive(Clone)]
@@ -309,6 +323,18 @@ impl KodegrafServer {
     fn kodegraf_dead_code(&self, Parameters(params): Parameters<DeadCodeParams>) -> String {
         let store = match self.store.lock() { Ok(s) => s, Err(e) => return format!("Error: {}", e) };
         tools::handlers::handle_dead_code(&store, params.kind.as_deref())
+    }
+
+    #[tool(description = "List execution flows sorted by criticality. Shows entry points, call chain depth, and risk scores. Use to understand critical code paths.")]
+    fn kodegraf_flows(&self, Parameters(params): Parameters<ListFlowsParams>) -> String {
+        let store = match self.store.lock() { Ok(s) => s, Err(e) => return format!("Error: {}", e) };
+        tools::handlers::handle_list_flows(&store, params.sort_by.as_deref(), params.limit)
+    }
+
+    #[tool(description = "Find execution flows affected by current git changes. Shows which user-facing paths are impacted. Critical for code review.")]
+    fn kodegraf_affected_flows(&self, Parameters(params): Parameters<AffectedFlowsParams>) -> String {
+        let store = match self.store.lock() { Ok(s) => s, Err(e) => return format!("Error: {}", e) };
+        tools::handlers::handle_affected_flows(&store, &self.repo_root, params.base.as_deref())
     }
 }
 

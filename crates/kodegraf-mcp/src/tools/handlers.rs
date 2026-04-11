@@ -432,6 +432,95 @@ pub fn handle_dead_code(store: &GraphStore, kind_filter: Option<&str>) -> String
     out
 }
 
+/// List execution flows by criticality.
+pub fn handle_list_flows(store: &GraphStore, sort_by: Option<&str>, limit: Option<u32>) -> String {
+    // Detect flows on-demand if not already stored
+    let conn = store.connection();
+    let has_flows: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='flows')",
+        [], |row| row.get(0),
+    ).unwrap_or(false);
+
+    let flow_count: i64 = if has_flows {
+        conn.query_row("SELECT COUNT(*) FROM flows", [], |row| row.get(0)).unwrap_or(0)
+    } else { 0 };
+
+    if flow_count == 0 {
+        return "No flows detected yet. Run `kodegraf build` to detect execution flows.\nFlow detection runs automatically during build.".to_string();
+    }
+
+    let max = limit.unwrap_or(20) as i64;
+    let order = match sort_by.unwrap_or("criticality") {
+        "depth" => "depth DESC",
+        "node_count" => "node_count DESC",
+        "name" => "name ASC",
+        _ => "criticality DESC",
+    };
+
+    let sql = format!(
+        "SELECT name, entry_file, depth, node_count, file_count, criticality FROM flows ORDER BY {} LIMIT ?1",
+        order
+    );
+
+    let mut stmt = match conn.prepare(&sql) {
+        Ok(s) => s,
+        Err(e) => return format!("Error: {}", e),
+    };
+
+    let flows: Vec<(String, String, i64, i64, i64, f64)> = stmt
+        .query_map(rusqlite::params![max], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?))
+        })
+        .map(|rows| rows.filter_map(|r| r.ok()).collect())
+        .unwrap_or_default();
+
+    if flows.is_empty() {
+        return "No execution flows detected.".to_string();
+    }
+
+    let mut out = format!("Execution flows ({}):\n", flows.len());
+    for (name, file, depth, nodes, files, crit) in &flows {
+        let risk = if *crit > 0.6 { "HIGH" } else if *crit > 0.3 { "MED" } else { "LOW" };
+        out.push_str(&format!(
+            "  [{}] {} — depth:{} nodes:{} files:{} ({})\n",
+            risk, name, depth, nodes, files, file
+        ));
+    }
+    out
+}
+
+/// Find flows affected by changed files.
+pub fn handle_affected_flows(store: &GraphStore, repo_root: &std::path::Path, base: Option<&str>) -> String {
+    let base_ref = base.unwrap_or("HEAD~1");
+    let changed = match kodegraf_core::build::get_changed_files(repo_root, base_ref) {
+        Ok(f) => f,
+        Err(e) => return format!("Error: {}", e),
+    };
+
+    if changed.is_empty() {
+        return "No changed files detected.".to_string();
+    }
+
+    let affected = match kodegraf_core::flows::find_affected_flows(store, &changed) {
+        Ok(f) => f,
+        Err(e) => return format!("Error: {}", e),
+    };
+
+    if affected.is_empty() {
+        return format!("{} files changed but no tracked flows are affected.", changed.len());
+    }
+
+    let mut out = format!("{} flow(s) affected by {} changed files:\n", affected.len(), changed.len());
+    for f in &affected {
+        let risk = if f.criticality > 0.6 { "HIGH" } else if f.criticality > 0.3 { "MED" } else { "LOW" };
+        out.push_str(&format!(
+            "  [{}] {} — depth:{} nodes:{} ({})\n",
+            risk, f.name, f.depth, f.node_count, f.entry_file
+        ));
+    }
+    out
+}
+
 fn resolve_target(target: &str, store: &GraphStore) -> String {
     if target.contains('/') {
         return target.to_string();

@@ -12,6 +12,7 @@ exclude = [
 ]
 languages = [
     "javascript",
+    "python",
     "rust",
     "typescript",
 ]

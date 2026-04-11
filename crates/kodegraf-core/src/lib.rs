@@ -1,5 +1,6 @@
 pub mod build;
 pub mod config;
+pub mod flows;
 pub mod graph;
 pub mod models;
 pub mod parser;
