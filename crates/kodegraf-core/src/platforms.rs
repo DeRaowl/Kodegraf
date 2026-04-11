@@ -65,7 +65,13 @@ pub fn all_platforms() -> Vec<Platform> {
         Platform {
             name: "zed",
             display_name: "Zed",
-            config_path: PlatformConfigPath::HomeDir(vec![".config", "zed", "settings.json"]),
+            // macOS: ~/Library/Application Support/Zed/settings.json
+            // Linux: ~/.config/zed/settings.json
+            config_path: if cfg!(target_os = "macos") {
+                PlatformConfigPath::HomeDir(vec!["Library", "Application Support", "Zed", "settings.json"])
+            } else {
+                PlatformConfigPath::HomeDir(vec![".config", "zed", "settings.json"])
+            },
             config_format: ConfigFormat::McpServersObject,
         },
         Platform {
@@ -78,6 +84,8 @@ pub fn all_platforms() -> Vec<Platform> {
 }
 
 /// Detect which platforms are installed on this machine.
+/// Checks the FULL config path (or its parent dir) — not just the first segment.
+/// This prevents false positives like detecting Zed on every Linux box (because ~/.config exists).
 pub fn detect_platforms() -> Vec<Platform> {
     let home = match dirs_home() {
         Some(h) => h,
@@ -90,10 +98,17 @@ pub fn detect_platforms() -> Vec<Platform> {
             match &p.config_path {
                 PlatformConfigPath::ProjectRoot(_) => true, // Always available
                 PlatformConfigPath::HomeDir(segments) => {
-                    if segments.len() >= 1 {
-                        // Check if the parent directory exists (e.g., ~/.cursor/)
-                        let check_path = home.join(segments[0]);
+                    if segments.len() >= 2 {
+                        // Check that the PARENT of the config file exists
+                        // e.g., for Cursor: ~/.cursor/ must exist (not just ~/.cursor/mcp.json)
+                        // e.g., for Zed: ~/Library/Application Support/Zed/ must exist
+                        let mut check_path = home.clone();
+                        for seg in &segments[..segments.len() - 1] {
+                            check_path = check_path.join(seg);
+                        }
                         check_path.exists()
+                    } else if segments.len() == 1 {
+                        home.join(segments[0]).exists()
                     } else {
                         false
                     }

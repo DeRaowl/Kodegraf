@@ -45,6 +45,8 @@ pub struct BoundaryRule {
 }
 
 /// Known language-to-extension mapping for auto-detection.
+/// ONLY includes languages that have working tree-sitter parsers in languages.rs.
+/// Do NOT add languages here unless get_language() returns Some for them.
 const LANGUAGE_EXTENSIONS: &[(&str, &[&str])] = &[
     ("typescript", &[".ts", ".tsx"]),
     ("javascript", &[".js", ".jsx", ".mjs", ".cjs"]),
@@ -55,17 +57,18 @@ const LANGUAGE_EXTENSIONS: &[(&str, &[&str])] = &[
     ("java", &[".java"]),
     ("scala", &[".scala", ".sc"]),
     ("csharp", &[".cs"]),
-    ("kotlin", &[".kt", ".kts"]),
-    ("swift", &[".swift"]),
-    ("php", &[".php"]),
     ("c", &[".c", ".h"]),
     ("cpp", &[".cpp", ".cc", ".cxx", ".hpp"]),
-    ("dart", &[".dart"]),
-    ("r", &[".r", ".R"]),
-    ("perl", &[".pl", ".pm"]),
-    ("lua", &[".lua"]),
-    ("solidity", &[".sol"]),
-    ("vue", &[".vue"]),
+    // Disabled until tree-sitter 0.26 upgrade:
+    // ("kotlin", &[".kt", ".kts"]),
+    // ("swift", &[".swift"]),
+    // ("php", &[".php"]),
+    // ("dart", &[".dart"]),
+    // ("r", &[".r", ".R"]),
+    // ("perl", &[".pl", ".pm"]),
+    // ("lua", &[".lua"]),
+    // ("solidity", &[".sol"]),
+    // ("vue", &[".vue"]),
 ];
 
 impl Config {

@@ -84,8 +84,13 @@ fn walk_via_git_ls_files(repo_root: &Path, config: &Config) -> Option<Vec<PathBu
             continue;
         }
 
-        // Check against skip directories
-        if SKIP_DIRS.iter().any(|d| rel_path.starts_with(d) || rel_path.contains(&format!("/{}/", d))) {
+        // Check against skip directories — use proper path boundary matching.
+        // "node_modules/foo.js" should be skipped, but "node_modules_backup/foo.js" should NOT.
+        if SKIP_DIRS.iter().any(|d| {
+            rel_path == *d
+                || rel_path.starts_with(&format!("{}/", d))
+                || rel_path.contains(&format!("/{}/", d))
+        }) {
             continue;
         }
 
