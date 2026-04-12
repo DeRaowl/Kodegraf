@@ -1,8 +1,8 @@
 pub mod benchmark;
 pub mod build;
 pub mod check;
-pub mod deps;
 pub mod dependents;
+pub mod deps;
 pub mod eval;
 pub mod find;
 pub mod generate_rules;

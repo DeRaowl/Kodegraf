@@ -37,12 +37,8 @@ pub fn run_post_tool_use() -> Result<()> {
 
     let source = std::fs::read_to_string(&full_path).unwrap_or_default();
 
-    let results = kodegraf_checks::run_all_checks(
-        &file_path,
-        &source,
-        &store,
-        &config.checks.severities,
-    );
+    let results =
+        kodegraf_checks::run_all_checks(&file_path, &source, &store, &config.checks.severities);
 
     if !results.is_empty() {
         // Output JSON for the hook system to consume
@@ -67,12 +63,20 @@ pub fn run_session_start() -> Result<()> {
 
     // Check if HEAD has changed since last build
     let current_ref = get_current_ref(&repo_root).unwrap_or_default();
-    let stored_ref = store.get_metadata("git_ref").ok().flatten().unwrap_or_default();
+    let stored_ref = store
+        .get_metadata("git_ref")
+        .ok()
+        .flatten()
+        .unwrap_or_default();
 
     if current_ref != stored_ref && !current_ref.is_empty() {
-        eprintln!("Kodegraf: HEAD changed ({} → {}), updating graph...", stored_ref, current_ref);
+        eprintln!(
+            "Kodegraf: HEAD changed ({} → {}), updating graph...",
+            stored_ref, current_ref
+        );
         let config = Config::load(&config_path).unwrap_or_default();
-        let result = kodegraf_core::build::incremental_update(&repo_root, &config, &store, "HEAD~1")?;
+        let result =
+            kodegraf_core::build::incremental_update(&repo_root, &config, &store, "HEAD~1")?;
         eprintln!(
             "Kodegraf: Updated {} files ({} nodes, {} edges)",
             result.files_parsed, result.nodes_created, result.edges_created

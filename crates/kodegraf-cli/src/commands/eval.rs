@@ -23,8 +23,12 @@ pub fn run(json_output: bool) -> Result<()> {
         anyhow::bail!("Graph is empty. Run `kodegraf build` first.");
     }
 
-    eprintln!("Running benchmarks on {} ({} nodes, {} edges)...\n",
-        repo_root.display(), stats.total_nodes, stats.total_edges);
+    eprintln!(
+        "Running benchmarks on {} ({} nodes, {} edges)...\n",
+        repo_root.display(),
+        stats.total_nodes,
+        stats.total_edges
+    );
 
     let build_perf = benchmark_build_performance(&repo_root, &config, &store)?;
     let search_quality = benchmark_search_quality(&store)?;
@@ -74,8 +78,16 @@ fn benchmark_build_performance(
     let db_size = std::fs::metadata(&db_path).map(|m| m.len()).unwrap_or(0);
 
     let queries = [
-        "useState", "render", "export", "import", "function",
-        "class", "interface", "return", "async", "test",
+        "useState",
+        "render",
+        "export",
+        "import",
+        "function",
+        "class",
+        "interface",
+        "return",
+        "async",
+        "test",
     ];
     let mut search_times = Vec::new();
     for q in &queries {
@@ -153,7 +165,9 @@ fn benchmark_search_quality(store: &GraphStore) -> Result<SearchQuality> {
         });
 
         let rr = rank.map(|r| 1.0 / (r as f64 + 1.0)).unwrap_or(0.0);
-        if rank.is_some() { total_found += 1; }
+        if rank.is_some() {
+            total_found += 1;
+        }
 
         results.push(SearchQueryResult {
             query: query.clone(),
@@ -165,7 +179,9 @@ fn benchmark_search_quality(store: &GraphStore) -> Result<SearchQuality> {
         });
     }
 
-    let mrr = if results.is_empty() { 0.0 } else {
+    let mrr = if results.is_empty() {
+        0.0
+    } else {
         let sum_rr: f64 = results.iter().map(|r| r.reciprocal_rank).sum();
         (sum_rr / results.len() as f64 * 1000.0).round() / 1000.0
     };
@@ -200,7 +216,11 @@ fn benchmark_token_efficiency(
     let changed = build::get_changed_files(repo_root, "HEAD~1")?;
     if changed.is_empty() {
         return Ok(TokenEfficiency {
-            changed_files: 0, naive_tokens: 0, graph_tokens: 0, ratio: 1.0, reduction_percent: 0.0,
+            changed_files: 0,
+            naive_tokens: 0,
+            graph_tokens: 0,
+            ratio: 1.0,
+            reduction_percent: 0.0,
         });
     }
 
@@ -216,27 +236,46 @@ fn benchmark_token_efficiency(
         let raw_tokens = estimate_tokens(&raw_content);
 
         let nodes = store.search_nodes(
-            full_path.file_stem().and_then(|s| s.to_str()).unwrap_or(file_path), 10,
+            full_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or(file_path),
+            10,
         )?;
         let edges = store.get_edges_for(file_path).unwrap_or_default();
 
         let mut graph_context = String::new();
         for n in &nodes {
-            graph_context.push_str(&format!("{} {} [{}:{}-{}]\n",
-                n.kind.as_str(), n.qualified_name, n.file_path,
-                n.line_start.unwrap_or(0), n.line_end.unwrap_or(0)));
-            if let Some(sig) = &n.signature { graph_context.push_str(&format!("  {}\n", sig)); }
+            graph_context.push_str(&format!(
+                "{} {} [{}:{}-{}]\n",
+                n.kind.as_str(),
+                n.qualified_name,
+                n.file_path,
+                n.line_start.unwrap_or(0),
+                n.line_end.unwrap_or(0)
+            ));
+            if let Some(sig) = &n.signature {
+                graph_context.push_str(&format!("  {}\n", sig));
+            }
         }
         for e in &edges {
-            graph_context.push_str(&format!("{} {} -> {}\n",
-                e.kind.as_str(), e.source_qualified, e.target_qualified));
+            graph_context.push_str(&format!(
+                "{} {} -> {}\n",
+                e.kind.as_str(),
+                e.source_qualified,
+                e.target_qualified
+            ));
         }
 
         total_naive += raw_tokens;
         total_graph += estimate_tokens(&graph_context);
     }
 
-    let ratio = if total_graph > 0 { total_naive as f64 / total_graph as f64 } else { 1.0 };
+    let ratio = if total_graph > 0 {
+        total_naive as f64 / total_graph as f64
+    } else {
+        1.0
+    };
 
     Ok(TokenEfficiency {
         changed_files: changed.len(),
@@ -274,16 +313,27 @@ fn print_markdown_report(
     println!("| Metric | Value |");
     println!("|--------|-------|");
     println!("| Queries tested | {} |", search.queries_tested);
-    println!("| Hit rate | {:.0}% |", search.queries_found as f64 / search.queries_tested as f64 * 100.0);
-    println!("| Mean Reciprocal Rank | {:.3} |", search.mean_reciprocal_rank);
+    println!(
+        "| Hit rate | {:.0}% |",
+        search.queries_found as f64 / search.queries_tested as f64 * 100.0
+    );
+    println!(
+        "| Mean Reciprocal Rank | {:.3} |",
+        search.mean_reciprocal_rank
+    );
     println!();
 
     println!("| Query | Rank | MRR | Results | Latency |");
     println!("|-------|------|-----|---------|---------|");
     for r in &search.results {
-        let rank_str = r.rank.map(|r| format!("#{}", r)).unwrap_or_else(|| "miss".to_string());
-        println!("| {} | {} | {:.2} | {} | {:.1}ms |",
-            r.query, rank_str, r.reciprocal_rank, r.result_count, r.latency_ms);
+        let rank_str = r
+            .rank
+            .map(|r| format!("#{}", r))
+            .unwrap_or_else(|| "miss".to_string());
+        println!(
+            "| {} | {} | {:.2} | {} | {:.1}ms |",
+            r.query, rank_str, r.reciprocal_rank, r.result_count, r.latency_ms
+        );
     }
     println!();
 
@@ -294,10 +344,19 @@ fn print_markdown_report(
         println!("| Metric | Value |");
         println!("|--------|-------|");
         println!("| Changed files | {} |", tokens.changed_files);
-        println!("| Naive tokens (Read full files) | {} |", tokens.naive_tokens);
-        println!("| Graph tokens (Kodegraf context) | {} |", tokens.graph_tokens);
+        println!(
+            "| Naive tokens (Read full files) | {} |",
+            tokens.naive_tokens
+        );
+        println!(
+            "| Graph tokens (Kodegraf context) | {} |",
+            tokens.graph_tokens
+        );
         println!("| **Reduction ratio** | **{:.1}x** |", tokens.ratio);
-        println!("| **Tokens saved** | **{:.1}%** |", tokens.reduction_percent);
+        println!(
+            "| **Tokens saved** | **{:.1}%** |",
+            tokens.reduction_percent
+        );
         println!();
     }
 
@@ -306,6 +365,9 @@ fn print_markdown_report(
     println!("|--------|-------|");
     println!("| Search avg latency | {:.1}ms |", build.search_avg_ms);
     println!("| Search P99 latency | {:.1}ms |", build.search_p99_ms);
-    println!("| Incremental update | {:.0}ms |", build.incremental_update_ms);
+    println!(
+        "| Incremental update | {:.0}ms |",
+        build.incremental_update_ms
+    );
     println!();
 }

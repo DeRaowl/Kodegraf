@@ -48,7 +48,11 @@ pub fn run(platform_filter: Option<&str>, dry_run: bool) -> Result<()> {
         println!("  MCP configs:");
         for p in &platforms {
             let entry = platforms::mcp_server_entry();
-            println!("    {}: {}", p.display_name, serde_json::to_string_pretty(&entry)?);
+            println!(
+                "    {}: {}",
+                p.display_name,
+                serde_json::to_string_pretty(&entry)?
+            );
         }
         println!();
         println!("  Instruction files: CLAUDE.md, AGENTS.md, .cursorrules, .windsurfrules");
@@ -73,7 +77,10 @@ pub fn run(platform_filter: Option<&str>, dry_run: bool) -> Result<()> {
         std::fs::create_dir_all(&config_dir)?;
         let cfg = Config::detect(&repo_root)?;
         cfg.save(&config_path)?;
-        println!("  Config: .kodegraf/config.toml ({})", cfg.scan.languages.join(", "));
+        println!(
+            "  Config: .kodegraf/config.toml ({})",
+            cfg.scan.languages.join(", ")
+        );
         cfg
     };
 
@@ -97,7 +104,11 @@ pub fn run(platform_filter: Option<&str>, dry_run: bool) -> Result<()> {
             result.files_parsed,
             stats.total_nodes,
             stats.total_edges,
-            if stats.languages.is_empty() { "no languages".to_string() } else { stats.languages.join(", ") }
+            if stats.languages.is_empty() {
+                "no languages".to_string()
+            } else {
+                stats.languages.join(", ")
+            }
         );
     } else {
         println!("Graph: already built (use `kodegraf build` to rebuild).");

@@ -59,7 +59,11 @@ pub fn all_platforms() -> Vec<Platform> {
         Platform {
             name: "windsurf",
             display_name: "Windsurf",
-            config_path: PlatformConfigPath::HomeDir(vec![".codeium", "windsurf", "mcp_config.json"]),
+            config_path: PlatformConfigPath::HomeDir(vec![
+                ".codeium",
+                "windsurf",
+                "mcp_config.json",
+            ]),
             config_format: ConfigFormat::McpServersObject,
         },
         Platform {
@@ -68,7 +72,12 @@ pub fn all_platforms() -> Vec<Platform> {
             // macOS: ~/Library/Application Support/Zed/settings.json
             // Linux: ~/.config/zed/settings.json
             config_path: if cfg!(target_os = "macos") {
-                PlatformConfigPath::HomeDir(vec!["Library", "Application Support", "Zed", "settings.json"])
+                PlatformConfigPath::HomeDir(vec![
+                    "Library",
+                    "Application Support",
+                    "Zed",
+                    "settings.json",
+                ])
             } else {
                 PlatformConfigPath::HomeDir(vec![".config", "zed", "settings.json"])
             },
@@ -144,10 +153,7 @@ fn resolve_kodegraf_mcp_binary() -> String {
 }
 
 /// Write MCP configuration for a platform.
-pub fn write_platform_config(
-    platform: &Platform,
-    repo_root: &Path,
-) -> Result<PathBuf> {
+pub fn write_platform_config(platform: &Platform, repo_root: &Path) -> Result<PathBuf> {
     let config_path = resolve_config_path(platform, repo_root)?;
 
     // Read existing config or create empty
@@ -189,7 +195,9 @@ pub fn write_platform_config(
                 // Remove existing kodegraf entry if present
                 arr.retain(|v| v.get("name").and_then(|n| n.as_str()) != Some("kodegraf"));
                 let mut entry_with_name = entry;
-                entry_with_name.as_object_mut().map(|o| o.insert("name".to_string(), json!("kodegraf")));
+                entry_with_name
+                    .as_object_mut()
+                    .map(|o| o.insert("name".to_string(), json!("kodegraf")));
                 arr.push(entry_with_name);
             }
         }
@@ -284,12 +292,7 @@ pub fn inject_guarded_block(file_path: &Path, block: &str) -> Result<bool> {
 /// Inject instructions into all supported instruction files (CLAUDE.md, AGENTS.md, etc.)
 pub fn inject_all_instruction_files(repo_root: &Path) -> Result<Vec<String>> {
     let block = generate_instruction_block();
-    let targets = [
-        "CLAUDE.md",
-        "AGENTS.md",
-        ".cursorrules",
-        ".windsurfrules",
-    ];
+    let targets = ["CLAUDE.md", "AGENTS.md", ".cursorrules", ".windsurfrules"];
 
     let mut written = Vec::new();
     for target in &targets {
@@ -366,9 +369,7 @@ pub fn write_hooks_config(repo_root: &Path) -> Result<PathBuf> {
         // { "matcher": "Edit|Write", "hooks": [{"type": "command", "command": "...", "timeout": N}] }
 
         // PostToolUse hook
-        let post_tool = hooks_obj
-            .entry("PostToolUse")
-            .or_insert(json!([]));
+        let post_tool = hooks_obj.entry("PostToolUse").or_insert(json!([]));
         if let Some(arr) = post_tool.as_array_mut() {
             // Remove ALL kodegraf entries — both old flat format and new nested format
             arr.retain(|v| !entry_contains_kodegraf(v));
@@ -383,9 +384,7 @@ pub fn write_hooks_config(repo_root: &Path) -> Result<PathBuf> {
         }
 
         // SessionStart hook
-        let session_start = hooks_obj
-            .entry("SessionStart")
-            .or_insert(json!([]));
+        let session_start = hooks_obj.entry("SessionStart").or_insert(json!([]));
         if let Some(arr) = session_start.as_array_mut() {
             arr.retain(|v| !entry_contains_kodegraf(v));
             arr.push(json!({
@@ -558,7 +557,8 @@ fn resolve_config_path(platform: &Platform, repo_root: &Path) -> Result<PathBuf>
     match &platform.config_path {
         PlatformConfigPath::ProjectRoot(filename) => Ok(repo_root.join(filename)),
         PlatformConfigPath::HomeDir(segments) => {
-            let home = dirs_home().ok_or_else(|| anyhow::anyhow!("Cannot determine home directory"))?;
+            let home =
+                dirs_home().ok_or_else(|| anyhow::anyhow!("Cannot determine home directory"))?;
             let mut path = home;
             for segment in segments {
                 path = path.join(segment);
@@ -608,7 +608,8 @@ mod tests {
         let path = write_platform_config(&platform, dir.path()).unwrap();
         assert!(path.exists());
 
-        let content: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let content: Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert!(content["mcpServers"]["kodegraf"].is_object());
         assert!(content["mcpServers"]["kodegraf"]["command"].is_string());
     }
@@ -622,7 +623,8 @@ mod tests {
         std::fs::write(
             &mcp_path,
             r#"{"mcpServers": {"other-tool": {"command": "other", "type": "stdio"}}}"#,
-        ).unwrap();
+        )
+        .unwrap();
 
         let platform = Platform {
             name: "claude-code",
@@ -633,7 +635,8 @@ mod tests {
 
         write_platform_config(&platform, dir.path()).unwrap();
 
-        let content: Value = serde_json::from_str(&std::fs::read_to_string(&mcp_path).unwrap()).unwrap();
+        let content: Value =
+            serde_json::from_str(&std::fs::read_to_string(&mcp_path).unwrap()).unwrap();
         // Both servers should be present
         assert!(content["mcpServers"]["other-tool"].is_object());
         assert!(content["mcpServers"]["kodegraf"].is_object());
@@ -736,7 +739,8 @@ mod tests {
         let path = write_hooks_config(dir.path()).unwrap();
         assert!(path.exists());
 
-        let content: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let content: Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let hooks = &content["hooks"];
         assert!(hooks["PostToolUse"].is_array());
         assert!(hooks["SessionStart"].is_array());
@@ -746,7 +750,10 @@ mod tests {
         assert_eq!(post_tool["matcher"], "Edit|Write|Bash");
         assert!(post_tool["hooks"].is_array());
         assert_eq!(post_tool["hooks"][0]["type"], "command");
-        assert!(post_tool["hooks"][0]["command"].as_str().unwrap().contains("kodegraf"));
+        assert!(post_tool["hooks"][0]["command"]
+            .as_str()
+            .unwrap()
+            .contains("kodegraf"));
     }
 
     #[test]
@@ -764,12 +771,16 @@ mod tests {
 
         write_hooks_config(dir.path()).unwrap();
 
-        let content: Value = serde_json::from_str(&std::fs::read_to_string(&settings_path).unwrap()).unwrap();
+        let content: Value =
+            serde_json::from_str(&std::fs::read_to_string(&settings_path).unwrap()).unwrap();
         let post_tool = content["hooks"]["PostToolUse"].as_array().unwrap();
         // Existing hook + our hook
         assert_eq!(post_tool.len(), 2);
         assert_eq!(post_tool[0]["hooks"][0]["command"], "echo read");
-        assert!(post_tool[1]["hooks"][0]["command"].as_str().unwrap().contains("kodegraf"));
+        assert!(post_tool[1]["hooks"][0]["command"]
+            .as_str()
+            .unwrap()
+            .contains("kodegraf"));
     }
 
     #[test]
@@ -779,7 +790,8 @@ mod tests {
         write_hooks_config(dir.path()).unwrap();
 
         let settings_path = dir.path().join(".claude").join("settings.json");
-        let content: Value = serde_json::from_str(&std::fs::read_to_string(&settings_path).unwrap()).unwrap();
+        let content: Value =
+            serde_json::from_str(&std::fs::read_to_string(&settings_path).unwrap()).unwrap();
         let post_tool = content["hooks"]["PostToolUse"].as_array().unwrap();
         // Should have exactly one kodegraf hook, not two
         assert_eq!(post_tool.len(), 1);

@@ -1,15 +1,15 @@
-pub mod import_exists;
+pub mod boundary;
+pub mod column_exists;
+pub mod deprecated;
+pub mod enum_value;
+pub mod export_exists;
 pub mod fn_exists;
 pub mod fn_signature;
-pub mod enum_value;
-pub mod type_field;
-pub mod export_exists;
-pub mod column_exists;
+pub mod import_exists;
 pub mod model_field;
-pub mod boundary;
-pub mod deprecated;
 pub mod route_exists;
 pub mod test_exists;
+pub mod type_field;
 
 use crate::check::Check;
 

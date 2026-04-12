@@ -11,12 +11,7 @@ impl Check for RouteExistsCheck {
         CheckType::RouteExists
     }
 
-    fn check(
-        &self,
-        _file_path: &str,
-        _source: &str,
-        _store: &GraphStore,
-    ) -> Vec<CheckResult> {
+    fn check(&self, _file_path: &str, _source: &str, _store: &GraphStore) -> Vec<CheckResult> {
         // Route-aware check — requires framework-specific extractors.
         // Graceful no-op until route extraction is implemented.
         Vec::new()

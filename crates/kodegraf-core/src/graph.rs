@@ -50,8 +50,9 @@ impl GraphStore {
     /// Insert or update a node. Uses qualified_name as the unique key.
     /// Uses prepare_cached for ~30% faster inserts on bulk operations.
     pub fn upsert_node(&self, node: &GraphNode) -> Result<()> {
-        self.conn.prepare_cached(
-            "INSERT INTO nodes (kind, name, qualified_name, file_path, line_start, line_end,
+        self.conn
+            .prepare_cached(
+                "INSERT INTO nodes (kind, name, qualified_name, file_path, line_start, line_end,
                 language, parent_name, params, return_type, is_test, file_hash, signature, extra)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
              ON CONFLICT(qualified_name) DO UPDATE SET
@@ -62,8 +63,8 @@ impl GraphStore {
                 is_test=excluded.is_test, file_hash=excluded.file_hash,
                 signature=excluded.signature, extra=excluded.extra,
                 updated_at=datetime('now')",
-        )?.execute(
-            params![
+            )?
+            .execute(params![
                 node.kind.as_str(),
                 node.name,
                 node.qualified_name,
@@ -78,8 +79,7 @@ impl GraphStore {
                 node.file_hash,
                 node.signature,
                 node.extra,
-            ],
-        )?;
+            ])?;
         Ok(())
     }
 
@@ -103,9 +103,11 @@ impl GraphStore {
 
     /// Delete all nodes and edges for a given file path.
     pub fn delete_file(&self, file_path: &str) -> Result<()> {
-        self.conn.prepare_cached("DELETE FROM edges WHERE file_path = ?1")?
+        self.conn
+            .prepare_cached("DELETE FROM edges WHERE file_path = ?1")?
             .execute(params![file_path])?;
-        self.conn.prepare_cached("DELETE FROM nodes WHERE file_path = ?1")?
+        self.conn
+            .prepare_cached("DELETE FROM nodes WHERE file_path = ?1")?
             .execute(params![file_path])?;
         Ok(())
     }
@@ -119,9 +121,7 @@ impl GraphStore {
              FROM nodes WHERE qualified_name = ?1",
         )?;
 
-        let result = stmt.query_row(params![qualified_name], |row| {
-            Ok(row_to_node(row))
-        });
+        let result = stmt.query_row(params![qualified_name], |row| Ok(row_to_node(row)));
 
         match result {
             Ok(node) => Ok(Some(node)),
@@ -147,8 +147,10 @@ impl GraphStore {
 
         // Tier 2: LIKE pattern matching (exact substring)
         let pattern = format!("%{}%", query);
-        let like_nodes: Vec<GraphNode> = self.conn.prepare(
-            "SELECT id, kind, name, qualified_name, file_path, line_start,
+        let like_nodes: Vec<GraphNode> = self
+            .conn
+            .prepare(
+                "SELECT id, kind, name, qualified_name, file_path, line_start,
                     line_end, language, parent_name, params, return_type,
                     is_test, file_hash, signature, extra
              FROM nodes
@@ -159,9 +161,11 @@ impl GraphStore {
                      ELSE 2
                 END
              LIMIT ?3",
-        )?
-        .query_map(params![pattern, query, limit as i64], |row| Ok(row_to_node(row)))?
-        .collect::<std::result::Result<Vec<_>, _>>()?;
+            )?
+            .query_map(params![pattern, query, limit as i64], |row| {
+                Ok(row_to_node(row))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
 
         if !like_nodes.is_empty() {
             return Ok(like_nodes);
@@ -186,7 +190,8 @@ impl GraphStore {
             );
             let mut stmt = self.conn.prepare(&sql)?;
 
-            let token_patterns: Vec<String> = camel_tokens.iter().map(|t| format!("%{}%", t)).collect();
+            let token_patterns: Vec<String> =
+                camel_tokens.iter().map(|t| format!("%{}%", t)).collect();
             let mut pv: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
             for tp in &token_patterns {
                 pv.push(Box::new(tp.as_str()));
@@ -235,7 +240,9 @@ impl GraphStore {
                    ORDER BY f.rank
                    LIMIT ?2";
 
-        let nodes: Vec<GraphNode> = self.conn.prepare(sql)?
+        let nodes: Vec<GraphNode> = self
+            .conn
+            .prepare(sql)?
             .query_map(params![fts_query, limit as i64], |row| Ok(row_to_node(row)))?
             .collect::<std::result::Result<Vec<_>, _>>()?;
 
@@ -266,7 +273,11 @@ impl GraphStore {
         max_nodes: usize,
     ) -> Result<ImpactResult> {
         // Seed: all qualified names in changed files
-        let placeholders: Vec<String> = changed_files.iter().enumerate().map(|(i, _)| format!("?{}", i + 1)).collect();
+        let placeholders: Vec<String> = changed_files
+            .iter()
+            .enumerate()
+            .map(|(i, _)| format!("?{}", i + 1))
+            .collect();
         if placeholders.is_empty() {
             return Ok(ImpactResult {
                 changed_nodes: vec![],
@@ -288,13 +299,15 @@ impl GraphStore {
 
         let mut stmt = self.conn.prepare(&seed_query)?;
         let changed_nodes: Vec<GraphNode> = stmt
-            .query_map(
-                rusqlite::params_from_iter(changed_files.iter()),
-                |row| Ok(row_to_node(row)),
-            )?
+            .query_map(rusqlite::params_from_iter(changed_files.iter()), |row| {
+                Ok(row_to_node(row))
+            })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
 
-        let seed_qns: Vec<String> = changed_nodes.iter().map(|n| n.qualified_name.clone()).collect();
+        let seed_qns: Vec<String> = changed_nodes
+            .iter()
+            .map(|n| n.qualified_name.clone())
+            .collect();
         if seed_qns.is_empty() {
             return Ok(ImpactResult {
                 changed_nodes,
@@ -372,8 +385,12 @@ impl GraphStore {
 
     /// Get aggregate statistics about the graph.
     pub fn get_stats(&self) -> Result<GraphStats> {
-        let total_nodes: i64 = self.conn.query_row("SELECT COUNT(*) FROM nodes", [], |r| r.get(0))?;
-        let total_edges: i64 = self.conn.query_row("SELECT COUNT(*) FROM edges", [], |r| r.get(0))?;
+        let total_nodes: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM nodes", [], |r| r.get(0))?;
+        let total_edges: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM edges", [], |r| r.get(0))?;
 
         let count_kind = |kind: &str| -> Result<i64> {
             Ok(self.conn.query_row(
@@ -388,11 +405,11 @@ impl GraphStore {
         let classes = count_kind("class")?;
         let types = count_kind("type")?;
         let enums = count_kind("enum")?;
-        let tests: i64 = self.conn.query_row(
-            "SELECT COUNT(*) FROM nodes WHERE is_test = 1",
-            [],
-            |r| r.get(0),
-        )?;
+        let tests: i64 =
+            self.conn
+                .query_row("SELECT COUNT(*) FROM nodes WHERE is_test = 1", [], |r| {
+                    r.get(0)
+                })?;
 
         let mut lang_stmt = self.conn.prepare(
             "SELECT DISTINCT language FROM nodes WHERE language IS NOT NULL ORDER BY language",
@@ -486,7 +503,8 @@ impl GraphStore {
 fn row_to_node(row: &rusqlite::Row) -> GraphNode {
     GraphNode {
         id: row.get_unwrap(0),
-        kind: NodeKind::from_str(row.get_ref_unwrap(1).as_str().unwrap()).unwrap_or(NodeKind::Function),
+        kind: NodeKind::from_str(row.get_ref_unwrap(1).as_str().unwrap())
+            .unwrap_or(NodeKind::Function),
         name: row.get_unwrap(2),
         qualified_name: row.get_unwrap(3),
         file_path: row.get_unwrap(4),
@@ -507,7 +525,8 @@ fn row_to_node(row: &rusqlite::Row) -> GraphNode {
 fn row_to_edge(row: &rusqlite::Row) -> GraphEdge {
     GraphEdge {
         id: row.get_unwrap(0),
-        kind: EdgeKind::from_str(row.get_ref_unwrap(1).as_str().unwrap()).unwrap_or(EdgeKind::Calls),
+        kind: EdgeKind::from_str(row.get_ref_unwrap(1).as_str().unwrap())
+            .unwrap_or(EdgeKind::Calls),
         source_qualified: row.get_unwrap(2),
         target_qualified: row.get_unwrap(3),
         file_path: row.get_unwrap(4),
@@ -621,7 +640,11 @@ mod tests {
         store.upsert_node(&node_a).unwrap();
         store.upsert_node(&node_b).unwrap();
 
-        let edge = make_edge("src/login.ts::login", "src/auth.ts::verify", EdgeKind::Calls);
+        let edge = make_edge(
+            "src/login.ts::login",
+            "src/auth.ts::verify",
+            EdgeKind::Calls,
+        );
         store.insert_edge(&edge).unwrap();
 
         let edges = store.get_edges_for("src/auth.ts::verify").unwrap();
@@ -663,8 +686,12 @@ mod tests {
     #[test]
     fn fts5_search_finds_nodes() {
         let store = GraphStore::open_in_memory().unwrap();
-        store.upsert_node(&make_node("verifyToken", "src/auth.ts", NodeKind::Function)).unwrap();
-        store.upsert_node(&make_node("createUser", "src/users.ts", NodeKind::Function)).unwrap();
+        store
+            .upsert_node(&make_node("verifyToken", "src/auth.ts", NodeKind::Function))
+            .unwrap();
+        store
+            .upsert_node(&make_node("createUser", "src/users.ts", NodeKind::Function))
+            .unwrap();
 
         let results = store.search_nodes("verify", 10).unwrap();
         assert_eq!(results.len(), 1);
@@ -674,8 +701,12 @@ mod tests {
     #[test]
     fn get_stats_returns_correct_counts() {
         let store = GraphStore::open_in_memory().unwrap();
-        store.upsert_node(&make_node("verify", "src/auth.ts", NodeKind::Function)).unwrap();
-        store.upsert_node(&make_node("User", "src/user.ts", NodeKind::Class)).unwrap();
+        store
+            .upsert_node(&make_node("verify", "src/auth.ts", NodeKind::Function))
+            .unwrap();
+        store
+            .upsert_node(&make_node("User", "src/user.ts", NodeKind::Class))
+            .unwrap();
 
         let edge = make_edge("src/user.ts::User", "src/auth.ts::verify", EdgeKind::Calls);
         store.insert_edge(&edge).unwrap();
@@ -690,7 +721,9 @@ mod tests {
     #[test]
     fn metadata_set_and_get() {
         let store = GraphStore::open_in_memory().unwrap();
-        store.set_metadata("last_built", "2026-04-10T12:00:00").unwrap();
+        store
+            .set_metadata("last_built", "2026-04-10T12:00:00")
+            .unwrap();
 
         let val = store.get_metadata("last_built").unwrap();
         assert_eq!(val, Some("2026-04-10T12:00:00".to_string()));
@@ -704,7 +737,9 @@ mod tests {
     fn transaction_rollback_leaves_no_state() {
         let store = GraphStore::open_in_memory().unwrap();
         store.begin_transaction().unwrap();
-        store.upsert_node(&make_node("temp", "src/temp.ts", NodeKind::Function)).unwrap();
+        store
+            .upsert_node(&make_node("temp", "src/temp.ts", NodeKind::Function))
+            .unwrap();
         store.rollback().unwrap();
 
         let count: i64 = store
@@ -719,17 +754,49 @@ mod tests {
         let store = GraphStore::open_in_memory().unwrap();
 
         // Build a chain: auth -> session -> middleware
-        store.upsert_node(&make_node("verify", "src/auth.ts", NodeKind::Function)).unwrap();
-        store.upsert_node(&make_node("createSession", "src/session.ts", NodeKind::Function)).unwrap();
-        store.upsert_node(&make_node("handle", "src/middleware.ts", NodeKind::Function)).unwrap();
+        store
+            .upsert_node(&make_node("verify", "src/auth.ts", NodeKind::Function))
+            .unwrap();
+        store
+            .upsert_node(&make_node(
+                "createSession",
+                "src/session.ts",
+                NodeKind::Function,
+            ))
+            .unwrap();
+        store
+            .upsert_node(&make_node(
+                "handle",
+                "src/middleware.ts",
+                NodeKind::Function,
+            ))
+            .unwrap();
 
-        store.insert_edge(&make_edge("src/session.ts::createSession", "src/auth.ts::verify", EdgeKind::Calls)).unwrap();
-        store.insert_edge(&make_edge("src/middleware.ts::handle", "src/session.ts::createSession", EdgeKind::Calls)).unwrap();
+        store
+            .insert_edge(&make_edge(
+                "src/session.ts::createSession",
+                "src/auth.ts::verify",
+                EdgeKind::Calls,
+            ))
+            .unwrap();
+        store
+            .insert_edge(&make_edge(
+                "src/middleware.ts::handle",
+                "src/session.ts::createSession",
+                EdgeKind::Calls,
+            ))
+            .unwrap();
 
-        let result = store.get_impact_radius(&["src/auth.ts".to_string()], 2, 500).unwrap();
+        let result = store
+            .get_impact_radius(&["src/auth.ts".to_string()], 2, 500)
+            .unwrap();
         assert!(!result.changed_nodes.is_empty());
 
-        let impacted_files: Vec<&str> = result.impacted_nodes.iter().map(|n| n.file_path.as_str()).collect();
+        let impacted_files: Vec<&str> = result
+            .impacted_nodes
+            .iter()
+            .map(|n| n.file_path.as_str())
+            .collect();
         assert!(impacted_files.contains(&"src/session.ts"));
         assert!(impacted_files.contains(&"src/middleware.ts"));
     }

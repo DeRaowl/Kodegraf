@@ -11,12 +11,7 @@ impl Check for ImportExistsCheck {
         CheckType::ImportExists
     }
 
-    fn check(
-        &self,
-        file_path: &str,
-        source: &str,
-        store: &GraphStore,
-    ) -> Vec<CheckResult> {
+    fn check(&self, file_path: &str, source: &str, store: &GraphStore) -> Vec<CheckResult> {
         let mut results = Vec::new();
 
         for (line_num, line) in source.lines().enumerate() {
@@ -33,7 +28,10 @@ impl Check for ImportExistsCheck {
                 // Check if the import target exists in the graph
                 // Try both as a file path and as a qualified name
                 let exists = store.get_node(&module).ok().flatten().is_some()
-                    || store.search_nodes(&module, 1).ok().map_or(false, |r| !r.is_empty());
+                    || store
+                        .search_nodes(&module, 1)
+                        .ok()
+                        .map_or(false, |r| !r.is_empty());
 
                 if !exists {
                     // Try to find a suggestion from known file paths
@@ -45,7 +43,10 @@ impl Check for ImportExistsCheck {
                         severity: Severity::Error,
                         file_path: file_path.to_string(),
                         line: Some(line_num as i64 + 1),
-                        message: format!("Import '{}' does not resolve to any known file or module", module),
+                        message: format!(
+                            "Import '{}' does not resolve to any known file or module",
+                            module
+                        ),
                         wrote_value: Some(module),
                         suggested_value: suggestion,
                         confidence: 0.85,
@@ -200,8 +201,14 @@ mod tests {
 
     #[test]
     fn extract_python_import() {
-        assert_eq!(extract_import_path("from auth import verify"), Some("auth".to_string()));
-        assert_eq!(extract_import_path("from src.auth import verify"), Some("src.auth".to_string()));
+        assert_eq!(
+            extract_import_path("from auth import verify"),
+            Some("auth".to_string())
+        );
+        assert_eq!(
+            extract_import_path("from src.auth import verify"),
+            Some("src.auth".to_string())
+        );
     }
 
     #[test]

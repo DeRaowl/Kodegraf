@@ -7,9 +7,18 @@ pub fn format_results(results: &[CheckResult]) -> String {
     }
 
     let mut output = String::new();
-    let error_count = results.iter().filter(|r| r.severity == Severity::Error).count();
-    let warning_count = results.iter().filter(|r| r.severity == Severity::Warning).count();
-    let info_count = results.iter().filter(|r| r.severity == Severity::Info).count();
+    let error_count = results
+        .iter()
+        .filter(|r| r.severity == Severity::Error)
+        .count();
+    let warning_count = results
+        .iter()
+        .filter(|r| r.severity == Severity::Warning)
+        .count();
+    let info_count = results
+        .iter()
+        .filter(|r| r.severity == Severity::Info)
+        .count();
 
     output.push_str(&format!(
         "DiffGuard: {} error(s), {} warning(s), {} info\n\n",
@@ -28,12 +37,7 @@ pub fn format_results(results: &[CheckResult]) -> String {
             None => result.file_path.clone(),
         };
 
-        output.push_str(&format!(
-            "  [{}] {} ({})\n",
-            icon,
-            result.message,
-            location,
-        ));
+        output.push_str(&format!("  [{}] {} ({})\n", icon, result.message, location,));
 
         if let Some(wrote) = &result.wrote_value {
             output.push_str(&format!("         wrote: {}\n", wrote));

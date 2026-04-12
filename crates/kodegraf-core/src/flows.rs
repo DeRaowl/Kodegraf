@@ -13,10 +13,28 @@ use crate::graph::GraphStore;
 
 /// Security-sensitive keywords that increase criticality score.
 const SECURITY_KEYWORDS: &[&str] = &[
-    "auth", "login", "password", "token", "session", "crypt", "secret",
-    "credential", "permission", "sql", "query", "execute", "connect",
-    "sanitize", "validate", "encrypt", "decrypt", "hash", "sign",
-    "verify", "admin", "privilege",
+    "auth",
+    "login",
+    "password",
+    "token",
+    "session",
+    "crypt",
+    "secret",
+    "credential",
+    "permission",
+    "sql",
+    "query",
+    "execute",
+    "connect",
+    "sanitize",
+    "validate",
+    "encrypt",
+    "decrypt",
+    "hash",
+    "sign",
+    "verify",
+    "admin",
+    "privilege",
 ];
 
 /// A detected execution flow — a call chain from an entry point.
@@ -25,7 +43,7 @@ pub struct Flow {
     pub name: String,
     pub entry_point: String,
     pub entry_file: String,
-    pub path: Vec<String>,   // qualified names in call order
+    pub path: Vec<String>, // qualified names in call order
     pub depth: usize,
     pub node_count: usize,
     pub file_count: usize,
@@ -49,7 +67,8 @@ pub fn detect_flows(store: &GraphStore, max_depth: usize) -> Result<Vec<Flow>> {
             continue; // Skip trivial single-node flows
         }
 
-        let files: HashSet<String> = path.iter()
+        let files: HashSet<String> = path
+            .iter()
             .filter_map(|qn| {
                 // Extract file from qualified name (file.ext::symbol)
                 qn.split("::").next().map(String::from)
@@ -71,7 +90,11 @@ pub fn detect_flows(store: &GraphStore, max_depth: usize) -> Result<Vec<Flow>> {
     }
 
     // Sort by criticality (highest first)
-    flows.sort_by(|a, b| b.criticality.partial_cmp(&a.criticality).unwrap_or(std::cmp::Ordering::Equal));
+    flows.sort_by(|a, b| {
+        b.criticality
+            .partial_cmp(&a.criticality)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
 
     Ok(flows)
 }
@@ -95,7 +118,7 @@ fn find_entry_points(conn: &rusqlite::Connection) -> Result<Vec<(String, String,
              OR name LIKE 'middleware%'
              OR name LIKE 'controller%'
          )
-         LIMIT 100"
+         LIMIT 100",
     )?;
 
     let pattern_matches: Vec<(String, String, String)> = stmt
@@ -112,7 +135,7 @@ fn find_entry_points(conn: &rusqlite::Connection) -> Result<Vec<(String, String,
          FROM nodes n
          LEFT JOIN edges e ON e.target_qualified = n.qualified_name AND e.kind = 'calls'
          WHERE n.kind = 'function' AND n.is_test = 0 AND e.id IS NULL
-         LIMIT 200"
+         LIMIT 200",
     )?;
 
     let root_matches: Vec<(String, String, String)> = stmt2
@@ -164,7 +187,7 @@ fn trace_flow(conn: &rusqlite::Connection, start: &str, max_depth: usize) -> Res
             cached.clone()
         } else {
             let mut stmt = conn.prepare_cached(
-                "SELECT target_qualified FROM edges WHERE source_qualified = ?1 AND kind = 'calls'"
+                "SELECT target_qualified FROM edges WHERE source_qualified = ?1 AND kind = 'calls'",
             )?;
             let targets: Vec<String> = stmt
                 .query_map(params![current], |row| row.get(0))?
@@ -186,7 +209,11 @@ fn trace_flow(conn: &rusqlite::Connection, start: &str, max_depth: usize) -> Res
 }
 
 /// Score a flow's criticality (0.0 to 1.0).
-fn score_criticality(conn: &rusqlite::Connection, entry_point: &str, path: &[String]) -> Result<f64> {
+fn score_criticality(
+    conn: &rusqlite::Connection,
+    entry_point: &str,
+    path: &[String],
+) -> Result<f64> {
     let mut score = 0.0;
 
     // Factor 1: Security keywords in entry point name (max +0.40)
@@ -196,23 +223,26 @@ fn score_criticality(conn: &rusqlite::Connection, entry_point: &str, path: &[Str
     }
 
     // Factor 2: Test coverage — check if any node in the path has tests (max +0.30)
-    let has_test = path.iter().any(|qn| {
-        conn.prepare_cached(
+    let has_test =
+        path.iter().any(|qn| {
+            conn.prepare_cached(
             "SELECT EXISTS(SELECT 1 FROM edges WHERE source_qualified = ?1 AND kind = 'tested_by')"
         ).ok()
         .and_then(|mut stmt| stmt.query_row(params![qn], |row| row.get::<_, bool>(0)).ok())
         .unwrap_or(false)
-    });
+        });
     if !has_test {
         score += 0.30; // Untested flows are more critical
     }
 
     // Factor 3: Caller count of entry point (max +0.10)
-    let caller_count: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM edges WHERE target_qualified = ?1 AND kind = 'calls'",
-        params![entry_point],
-        |row| row.get(0),
-    ).unwrap_or(0);
+    let caller_count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM edges WHERE target_qualified = ?1 AND kind = 'calls'",
+            params![entry_point],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
     score += (caller_count as f64 / 20.0).min(0.10);
 
     // Factor 4: Flow depth (max +0.20)
@@ -238,7 +268,7 @@ pub fn store_flows(store: &GraphStore, flows: &[Flow]) -> Result<usize> {
             criticality REAL NOT NULL,
             path_json TEXT NOT NULL
         );
-        DELETE FROM flows;"
+        DELETE FROM flows;",
     )?;
 
     let mut stmt = conn.prepare_cached(
@@ -249,9 +279,14 @@ pub fn store_flows(store: &GraphStore, flows: &[Flow]) -> Result<usize> {
     for flow in flows {
         let path_json = serde_json::to_string(&flow.path).unwrap_or_default();
         stmt.execute(params![
-            flow.name, flow.entry_point, flow.entry_file,
-            flow.depth as i64, flow.node_count as i64, flow.file_count as i64,
-            flow.criticality, path_json,
+            flow.name,
+            flow.entry_point,
+            flow.entry_file,
+            flow.depth as i64,
+            flow.node_count as i64,
+            flow.file_count as i64,
+            flow.criticality,
+            path_json,
         ])?;
     }
 
@@ -263,10 +298,13 @@ pub fn find_affected_flows(store: &GraphStore, changed_files: &[String]) -> Resu
     let conn = store.connection();
 
     // Check if flows table exists
-    let has_flows: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='flows')",
-        [], |row| row.get(0),
-    ).unwrap_or(false);
+    let has_flows: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='flows')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap_or(false);
 
     if !has_flows {
         return Ok(vec![]);
@@ -280,15 +318,25 @@ pub fn find_affected_flows(store: &GraphStore, changed_files: &[String]) -> Resu
 
     let all_flows: Vec<(String, String, String, i64, i64, i64, f64, String)> = stmt
         .query_map([], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?,
-                row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?))
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+                row.get(5)?,
+                row.get(6)?,
+                row.get(7)?,
+            ))
         })?
         .filter_map(|r| r.ok())
         .collect();
 
     let changed_set: HashSet<&str> = changed_files.iter().map(|s| s.as_str()).collect();
 
-    for (name, entry_point, entry_file, depth, node_count, file_count, criticality, path_json) in &all_flows {
+    for (name, entry_point, entry_file, depth, node_count, file_count, criticality, path_json) in
+        &all_flows
+    {
         let path: Vec<String> = serde_json::from_str(path_json).unwrap_or_default();
 
         // Check if any node in the flow's path is in a changed file
@@ -311,7 +359,11 @@ pub fn find_affected_flows(store: &GraphStore, changed_files: &[String]) -> Resu
         }
     }
 
-    affected.sort_by(|a, b| b.criticality.partial_cmp(&a.criticality).unwrap_or(std::cmp::Ordering::Equal));
+    affected.sort_by(|a, b| {
+        b.criticality
+            .partial_cmp(&a.criticality)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     Ok(affected)
 }
 

@@ -40,7 +40,11 @@ pub fn run() -> Result<()> {
     } else {
         // Graph exists — check if HEAD changed since last build (incremental update)
         let current_ref = get_current_ref(&repo_root).unwrap_or_default();
-        let stored_ref = store.get_metadata("git_ref").ok().flatten().unwrap_or_default();
+        let stored_ref = store
+            .get_metadata("git_ref")
+            .ok()
+            .flatten()
+            .unwrap_or_default();
 
         if !current_ref.is_empty() && current_ref != stored_ref {
             let cfg = Config::load(&config_path)?;

@@ -11,12 +11,7 @@ impl Check for FnExistsCheck {
         CheckType::FnExists
     }
 
-    fn check(
-        &self,
-        file_path: &str,
-        source: &str,
-        store: &GraphStore,
-    ) -> Vec<CheckResult> {
+    fn check(&self, file_path: &str, source: &str, store: &GraphStore) -> Vec<CheckResult> {
         let mut results = Vec::new();
 
         // Extract function calls from the source and check against graph
@@ -33,10 +28,12 @@ impl Check for FnExistsCheck {
                 let search_results = store.search_nodes(&call_name, 5).unwrap_or_default();
                 let exists = search_results.iter().any(|n| {
                     n.name == call_name
-                        && matches!(n.kind,
+                        && matches!(
+                            n.kind,
                             kodegraf_core::models::NodeKind::Function
-                            | kodegraf_core::models::NodeKind::Class
-                            | kodegraf_core::models::NodeKind::Constant)
+                                | kodegraf_core::models::NodeKind::Class
+                                | kodegraf_core::models::NodeKind::Constant
+                        )
                 });
 
                 if !exists && !search_results.is_empty() {
@@ -44,10 +41,12 @@ impl Check for FnExistsCheck {
                     let candidates: Vec<String> = search_results
                         .iter()
                         .filter(|n| {
-                            matches!(n.kind,
+                            matches!(
+                                n.kind,
                                 kodegraf_core::models::NodeKind::Function
-                                | kodegraf_core::models::NodeKind::Class
-                                | kodegraf_core::models::NodeKind::Constant)
+                                    | kodegraf_core::models::NodeKind::Class
+                                    | kodegraf_core::models::NodeKind::Constant
+                            )
                         })
                         .map(|n| n.name.clone())
                         .collect();
@@ -60,10 +59,7 @@ impl Check for FnExistsCheck {
                             severity: Severity::Warning,
                             file_path: file_path.to_string(),
                             line: Some(line_num as i64 + 1),
-                            message: format!(
-                                "Function '{}' not found in the graph",
-                                call_name
-                            ),
+                            message: format!("Function '{}' not found in the graph", call_name),
                             wrote_value: Some(call_name),
                             suggested_value: suggestion,
                             confidence: 0.7,
@@ -115,20 +111,61 @@ fn is_builtin(name: &str) -> bool {
     // Language keywords and constructs
     if matches!(
         name,
-        "print" | "println" | "console" | "log" | "require" | "import"
-            | "if" | "for" | "while" | "switch" | "match" | "return"
-            | "new" | "delete" | "typeof" | "instanceof" | "super"
-            | "self" | "this" | "len" | "range" | "enumerate" | "zip"
-            | "str" | "int" | "float" | "bool" | "list" | "dict" | "set" | "tuple"
-            | "Some" | "None" | "Ok" | "Err" | "Vec" | "Box" | "Arc" | "Rc"
-            | "String" | "HashMap" | "HashSet" | "format" | "panic" | "assert"
+        "print"
+            | "println"
+            | "console"
+            | "log"
+            | "require"
+            | "import"
+            | "if"
+            | "for"
+            | "while"
+            | "switch"
+            | "match"
+            | "return"
+            | "new"
+            | "delete"
+            | "typeof"
+            | "instanceof"
+            | "super"
+            | "self"
+            | "this"
+            | "len"
+            | "range"
+            | "enumerate"
+            | "zip"
+            | "str"
+            | "int"
+            | "float"
+            | "bool"
+            | "list"
+            | "dict"
+            | "set"
+            | "tuple"
+            | "Some"
+            | "None"
+            | "Ok"
+            | "Err"
+            | "Vec"
+            | "Box"
+            | "Arc"
+            | "Rc"
+            | "String"
+            | "HashMap"
+            | "HashSet"
+            | "format"
+            | "panic"
+            | "assert"
     ) {
         return true;
     }
 
     // React hooks and common library functions — these come from npm packages,
     // not the user's codebase
-    if name.starts_with("use") && name.len() > 3 && name.chars().nth(3).map_or(false, |c| c.is_uppercase()) {
+    if name.starts_with("use")
+        && name.len() > 3
+        && name.chars().nth(3).map_or(false, |c| c.is_uppercase())
+    {
         // React hooks pattern: useState, useEffect, useCallback, useDispatch, useSelector, etc.
         return true;
     }
@@ -136,16 +173,59 @@ fn is_builtin(name: &str) -> bool {
     // Common JS/TS standard library and framework functions
     matches!(
         name,
-        "setTimeout" | "setInterval" | "clearTimeout" | "clearInterval"
-            | "Promise" | "fetch" | "JSON" | "Math" | "Date" | "Error" | "Map" | "Set"
-            | "Array" | "Object" | "Number" | "Boolean" | "RegExp" | "Symbol"
-            | "parseInt" | "parseFloat" | "isNaN" | "isFinite" | "encodeURIComponent"
-            | "decodeURIComponent" | "encodeURI" | "decodeURI"
-            | "describe" | "it" | "test" | "expect" | "beforeEach" | "afterEach"
-            | "beforeAll" | "afterAll" | "vi" | "jest" | "mock" | "fn"
-            | "dispatch" | "navigate" | "render" | "screen" | "fireEvent" | "waitFor"
-            | "createElement" | "createContext" | "forwardRef" | "memo" | "lazy"
-            | "createSlice" | "createAsyncThunk" | "createApi" | "configureStore"
+        "setTimeout"
+            | "setInterval"
+            | "clearTimeout"
+            | "clearInterval"
+            | "Promise"
+            | "fetch"
+            | "JSON"
+            | "Math"
+            | "Date"
+            | "Error"
+            | "Map"
+            | "Set"
+            | "Array"
+            | "Object"
+            | "Number"
+            | "Boolean"
+            | "RegExp"
+            | "Symbol"
+            | "parseInt"
+            | "parseFloat"
+            | "isNaN"
+            | "isFinite"
+            | "encodeURIComponent"
+            | "decodeURIComponent"
+            | "encodeURI"
+            | "decodeURI"
+            | "describe"
+            | "it"
+            | "test"
+            | "expect"
+            | "beforeEach"
+            | "afterEach"
+            | "beforeAll"
+            | "afterAll"
+            | "vi"
+            | "jest"
+            | "mock"
+            | "fn"
+            | "dispatch"
+            | "navigate"
+            | "render"
+            | "screen"
+            | "fireEvent"
+            | "waitFor"
+            | "createElement"
+            | "createContext"
+            | "forwardRef"
+            | "memo"
+            | "lazy"
+            | "createSlice"
+            | "createAsyncThunk"
+            | "createApi"
+            | "configureStore"
     )
 }
 

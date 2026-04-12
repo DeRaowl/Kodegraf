@@ -58,7 +58,10 @@ mod tests {
         let store = GraphStore::open_in_memory().unwrap();
         let results = run_all_checks("test.ts", "", &store, &HashMap::new());
         // Empty file should not produce errors (only possible test-exists info)
-        let errors: Vec<_> = results.iter().filter(|r| r.severity == Severity::Error).collect();
+        let errors: Vec<_> = results
+            .iter()
+            .filter(|r| r.severity == Severity::Error)
+            .collect();
         assert!(errors.is_empty());
     }
 

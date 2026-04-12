@@ -71,15 +71,16 @@ pub fn write_rules_to_claude_md(rules: &[Rule], claude_md_path: &Path) -> Result
         let content = std::fs::read_to_string(claude_md_path)
             .with_context(|| format!("Failed to read {}", claude_md_path.display()))?;
 
-        let new_content = if content.contains(RULES_START_MARKER) && content.contains(RULES_END_MARKER) {
-            // Replace content between markers
-            let start = content.find(RULES_START_MARKER).unwrap();
-            let end = content.find(RULES_END_MARKER).unwrap() + RULES_END_MARKER.len();
-            format!("{}{}{}", &content[..start], rules_section, &content[end..])
-        } else {
-            // Append markers and rules at the end
-            format!("{}\n\n{}", content.trim_end(), rules_section)
-        };
+        let new_content =
+            if content.contains(RULES_START_MARKER) && content.contains(RULES_END_MARKER) {
+                // Replace content between markers
+                let start = content.find(RULES_START_MARKER).unwrap();
+                let end = content.find(RULES_END_MARKER).unwrap() + RULES_END_MARKER.len();
+                format!("{}{}{}", &content[..start], rules_section, &content[end..])
+            } else {
+                // Append markers and rules at the end
+                format!("{}\n\n{}", content.trim_end(), rules_section)
+            };
 
         std::fs::write(claude_md_path, new_content)?;
     } else {
@@ -116,7 +117,13 @@ mod tests {
     use super::*;
     use tempfile::TempDir;
 
-    fn make_pattern(check_type: &str, region: &str, wrote: &str, actual: &str, count: usize) -> Pattern {
+    fn make_pattern(
+        check_type: &str,
+        region: &str,
+        wrote: &str,
+        actual: &str,
+        count: usize,
+    ) -> Pattern {
         Pattern {
             check_type: check_type.to_string(),
             region: region.to_string(),
@@ -158,10 +165,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let path = dir.path().join("CLAUDE.md");
 
-        let rules = generate_rules(
-            &[make_pattern("enum-value", "src", "BAD", "GOOD", 5)],
-            15,
-        );
+        let rules = generate_rules(&[make_pattern("enum-value", "src", "BAD", "GOOD", 5)], 15);
 
         write_rules_to_claude_md(&rules, &path).unwrap();
 
@@ -184,10 +188,7 @@ mod tests {
         );
         std::fs::write(&path, &initial).unwrap();
 
-        let rules = generate_rules(
-            &[make_pattern("import-exists", "src", "old", "new", 3)],
-            15,
-        );
+        let rules = generate_rules(&[make_pattern("import-exists", "src", "old", "new", 3)], 15);
 
         write_rules_to_claude_md(&rules, &path).unwrap();
 

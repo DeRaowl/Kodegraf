@@ -144,18 +144,39 @@ mod tests {
 
     #[test]
     fn extension_mapping_covers_common_types() {
-        assert_eq!(language_for_extension("py"), Some(SupportedLanguage::Python));
-        assert_eq!(language_for_extension("ts"), Some(SupportedLanguage::TypeScript));
+        assert_eq!(
+            language_for_extension("py"),
+            Some(SupportedLanguage::Python)
+        );
+        assert_eq!(
+            language_for_extension("ts"),
+            Some(SupportedLanguage::TypeScript)
+        );
         assert_eq!(language_for_extension("tsx"), Some(SupportedLanguage::Tsx));
-        assert_eq!(language_for_extension("js"), Some(SupportedLanguage::JavaScript));
-        assert_eq!(language_for_extension("jsx"), Some(SupportedLanguage::JavaScript));
+        assert_eq!(
+            language_for_extension("js"),
+            Some(SupportedLanguage::JavaScript)
+        );
+        assert_eq!(
+            language_for_extension("jsx"),
+            Some(SupportedLanguage::JavaScript)
+        );
         assert_eq!(language_for_extension("rb"), Some(SupportedLanguage::Ruby));
         assert_eq!(language_for_extension("go"), Some(SupportedLanguage::Go));
         assert_eq!(language_for_extension("rs"), Some(SupportedLanguage::Rust));
-        assert_eq!(language_for_extension("java"), Some(SupportedLanguage::Java));
-        assert_eq!(language_for_extension("cs"), Some(SupportedLanguage::CSharp));
+        assert_eq!(
+            language_for_extension("java"),
+            Some(SupportedLanguage::Java)
+        );
+        assert_eq!(
+            language_for_extension("cs"),
+            Some(SupportedLanguage::CSharp)
+        );
         assert_eq!(language_for_extension("cpp"), Some(SupportedLanguage::Cpp));
-        assert_eq!(language_for_extension("sol"), Some(SupportedLanguage::Solidity));
+        assert_eq!(
+            language_for_extension("sol"),
+            Some(SupportedLanguage::Solidity)
+        );
     }
 
     #[test]
@@ -168,8 +189,14 @@ mod tests {
 
     #[test]
     fn extension_mapping_is_case_insensitive() {
-        assert_eq!(language_for_extension("PY"), Some(SupportedLanguage::Python));
-        assert_eq!(language_for_extension("Ts"), Some(SupportedLanguage::TypeScript));
+        assert_eq!(
+            language_for_extension("PY"),
+            Some(SupportedLanguage::Python)
+        );
+        assert_eq!(
+            language_for_extension("Ts"),
+            Some(SupportedLanguage::TypeScript)
+        );
         // R is special — .r and .R both map to R
         assert_eq!(language_for_extension("r"), Some(SupportedLanguage::R));
     }

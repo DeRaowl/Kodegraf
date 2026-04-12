@@ -10,12 +10,7 @@ impl Check for TestExistsCheck {
         CheckType::TestExists
     }
 
-    fn check(
-        &self,
-        file_path: &str,
-        _source: &str,
-        store: &GraphStore,
-    ) -> Vec<CheckResult> {
+    fn check(&self, file_path: &str, _source: &str, store: &GraphStore) -> Vec<CheckResult> {
         let mut results = Vec::new();
 
         // Skip if this IS a test file
@@ -61,15 +56,9 @@ fn is_test_path(path: &str) -> bool {
 
 /// Generate common test file name patterns for a source file.
 fn generate_test_patterns(source_path: &str) -> Vec<String> {
-    let base = source_path
-        .rsplit('/')
-        .next()
-        .unwrap_or(source_path);
+    let base = source_path.rsplit('/').next().unwrap_or(source_path);
 
-    let stem = base
-        .rsplit('.')
-        .last()
-        .unwrap_or(base);
+    let stem = base.rsplit('.').last().unwrap_or(base);
 
     vec![
         format!("{}.test", stem),

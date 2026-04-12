@@ -11,12 +11,7 @@ impl Check for ExportExistsCheck {
         CheckType::ExportExists
     }
 
-    fn check(
-        &self,
-        file_path: &str,
-        source: &str,
-        store: &GraphStore,
-    ) -> Vec<CheckResult> {
+    fn check(&self, file_path: &str, source: &str, store: &GraphStore) -> Vec<CheckResult> {
         let mut results = Vec::new();
 
         for (line_num, line) in source.lines().enumerate() {
@@ -71,7 +66,14 @@ fn extract_named_imports(line: &str) -> Option<(Vec<String>, String)> {
         let brace_end = line.find('}')?;
         let names: Vec<String> = line[brace_start + 1..brace_end]
             .split(',')
-            .map(|s| s.trim().split(" as ").next().unwrap_or("").trim().to_string())
+            .map(|s| {
+                s.trim()
+                    .split(" as ")
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .to_string()
+            })
             .filter(|s| !s.is_empty())
             .collect();
 
@@ -91,7 +93,14 @@ fn extract_named_imports(line: &str) -> Option<(Vec<String>, String)> {
             let module = parts[0].strip_prefix("from ")?.trim().to_string();
             let names: Vec<String> = parts[1]
                 .split(',')
-                .map(|s| s.trim().split(" as ").next().unwrap_or("").trim().to_string())
+                .map(|s| {
+                    s.trim()
+                        .split(" as ")
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                        .to_string()
+                })
                 .filter(|s| !s.is_empty())
                 .collect();
             return Some((names, module));
@@ -123,7 +132,7 @@ fn get_module_exports(store: &GraphStore, module: &str) -> Vec<String> {
         .connection()
         .prepare(
             "SELECT name FROM nodes WHERE file_path LIKE '%' || ?1 || '%' \
-             AND parent_name IS NULL AND kind != 'file'"
+             AND parent_name IS NULL AND kind != 'file'",
         )
         .ok()
         .and_then(|mut stmt| {

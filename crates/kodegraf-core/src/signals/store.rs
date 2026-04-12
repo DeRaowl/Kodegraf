@@ -122,12 +122,14 @@ impl<'a> SignalStore<'a> {
 
     /// Get total signal counts.
     pub fn get_total_counts(&self) -> Result<(i64, i64, i64, i64)> {
-        let total: i64 = self.conn.query_row("SELECT COUNT(*) FROM signals", [], |r| r.get(0))?;
-        let sessions: i64 = self.conn.query_row(
-            "SELECT COUNT(DISTINCT session_id) FROM signals",
-            [],
-            |r| r.get(0),
-        )?;
+        let total: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM signals", [], |r| r.get(0))?;
+        let sessions: i64 =
+            self.conn
+                .query_row("SELECT COUNT(DISTINCT session_id) FROM signals", [], |r| {
+                    r.get(0)
+                })?;
         let errors: i64 = self.conn.query_row(
             "SELECT COUNT(*) FROM signals WHERE severity = 'error'",
             [],
@@ -281,7 +283,14 @@ mod tests {
         let store = SignalStore::new(&conn);
 
         store
-            .record_signal("session-1", "src/auth.ts", "import-exists", "error", Some("./auth"), Some("./authentication"))
+            .record_signal(
+                "session-1",
+                "src/auth.ts",
+                "import-exists",
+                "error",
+                Some("./auth"),
+                Some("./authentication"),
+            )
             .unwrap();
 
         let signals = store.get_signals_for_session("session-1").unwrap();
@@ -296,11 +305,19 @@ mod tests {
         let conn = setup();
         let store = SignalStore::new(&conn);
 
-        store.record_signal("s1", "a.ts", "import-exists", "error", None, None).unwrap();
-        store.record_signal("s1", "b.ts", "fn-exists", "error", None, None).unwrap();
-        store.record_signal("s2", "c.ts", "import-exists", "warning", None, None).unwrap();
+        store
+            .record_signal("s1", "a.ts", "import-exists", "error", None, None)
+            .unwrap();
+        store
+            .record_signal("s1", "b.ts", "fn-exists", "error", None, None)
+            .unwrap();
+        store
+            .record_signal("s2", "c.ts", "import-exists", "warning", None, None)
+            .unwrap();
 
-        let imports = store.get_signals_by_check_type("import-exists", None).unwrap();
+        let imports = store
+            .get_signals_by_check_type("import-exists", None)
+            .unwrap();
         assert_eq!(imports.len(), 2);
     }
 
@@ -320,7 +337,8 @@ mod tests {
             "INSERT INTO signals (timestamp, session_id, file_path, check_type, severity)
              VALUES ('2026-01-01 10:01:00', 's1', 'auth.ts', 'import-exists', 'info')",
             [],
-        ).unwrap();
+        )
+        .unwrap();
 
         let count = store.detect_self_corrections("s1").unwrap();
         assert_eq!(count, 1);
@@ -334,9 +352,15 @@ mod tests {
         let conn = setup();
         let store = SignalStore::new(&conn);
 
-        store.record_signal("s1", "a.ts", "import-exists", "error", None, None).unwrap();
-        store.record_signal("s1", "b.ts", "fn-exists", "warning", None, None).unwrap();
-        store.record_signal("s2", "c.ts", "enum-value", "error", None, None).unwrap();
+        store
+            .record_signal("s1", "a.ts", "import-exists", "error", None, None)
+            .unwrap();
+        store
+            .record_signal("s1", "b.ts", "fn-exists", "warning", None, None)
+            .unwrap();
+        store
+            .record_signal("s2", "c.ts", "enum-value", "error", None, None)
+            .unwrap();
 
         let (total, sessions, errors, warnings) = store.get_total_counts().unwrap();
         assert_eq!(total, 3);

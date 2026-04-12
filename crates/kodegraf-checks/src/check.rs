@@ -86,12 +86,7 @@ pub struct CheckResult {
 /// Trait that all check implementations must satisfy.
 pub trait Check {
     /// Run this check against a file's content and the graph.
-    fn check(
-        &self,
-        file_path: &str,
-        source: &str,
-        store: &GraphStore,
-    ) -> Vec<CheckResult>;
+    fn check(&self, file_path: &str, source: &str, store: &GraphStore) -> Vec<CheckResult>;
 
     /// The type of check this implements.
     fn check_type(&self) -> CheckType;

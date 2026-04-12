@@ -22,8 +22,8 @@ pub fn suggest(wrote: &str, candidates: &[String], max_distance: usize) -> Optio
         let distance = levenshtein(&wrote_lower, &candidate_lower);
 
         // Also boost if one is a substring of the other
-        let is_substring = candidate_lower.contains(&wrote_lower)
-            || wrote_lower.contains(&candidate_lower);
+        let is_substring =
+            candidate_lower.contains(&wrote_lower) || wrote_lower.contains(&candidate_lower);
 
         let effective_distance = if is_substring {
             distance.saturating_sub(1) // Bonus for substring match
@@ -65,10 +65,12 @@ fn levenshtein(a: &str, b: &str) -> usize {
     for i in 1..=a_len {
         curr[0] = i;
         for j in 1..=b_len {
-            let cost = if a_chars[i - 1] == b_chars[j - 1] { 0 } else { 1 };
-            curr[j] = (prev[j] + 1)
-                .min(curr[j - 1] + 1)
-                .min(prev[j - 1] + cost);
+            let cost = if a_chars[i - 1] == b_chars[j - 1] {
+                0
+            } else {
+                1
+            };
+            curr[j] = (prev[j] + 1).min(curr[j - 1] + 1).min(prev[j - 1] + cost);
         }
         std::mem::swap(&mut prev, &mut curr);
     }
@@ -138,10 +140,7 @@ mod tests {
 
     #[test]
     fn suggest_returns_none_when_too_far() {
-        let candidates = vec![
-            "authentication".to_string(),
-            "authorization".to_string(),
-        ];
+        let candidates = vec!["authentication".to_string(), "authorization".to_string()];
         let result = suggest("xyz", &candidates, 3);
         assert!(result.is_none());
     }
@@ -170,10 +169,7 @@ mod tests {
 
     #[test]
     fn suggest_substring_bonus() {
-        let candidates = vec![
-            "userRole".to_string(),
-            "userName".to_string(),
-        ];
+        let candidates = vec!["userRole".to_string(), "userName".to_string()];
         // "role" is a substring of "userRole" so it gets a bonus
         let result = suggest("role", &candidates, 3);
         assert_eq!(result, Some("userRole".to_string()));

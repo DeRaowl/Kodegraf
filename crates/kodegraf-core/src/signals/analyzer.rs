@@ -75,7 +75,11 @@ pub fn detect_patterns(conn: &Connection, min_occurrences: usize) -> Result<Vec<
     }
 
     let mut patterns: Vec<Pattern> = grouped.into_values().collect();
-    patterns.sort_by(|a, b| b.impact_score.partial_cmp(&a.impact_score).unwrap_or(std::cmp::Ordering::Equal));
+    patterns.sort_by(|a, b| {
+        b.impact_score
+            .partial_cmp(&a.impact_score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
 
     Ok(patterns)
 }
@@ -120,14 +124,16 @@ mod tests {
 
         // 5 occurrences of the same failure
         for i in 0..5 {
-            store.record_signal(
-                &format!("s{}", i),
-                "src/auth.ts",
-                "enum-value",
-                "error",
-                Some("SUPERUSER"),
-                Some("ADMIN"),
-            ).unwrap();
+            store
+                .record_signal(
+                    &format!("s{}", i),
+                    "src/auth.ts",
+                    "enum-value",
+                    "error",
+                    Some("SUPERUSER"),
+                    Some("ADMIN"),
+                )
+                .unwrap();
         }
 
         let patterns = detect_patterns(&conn, 3).unwrap();
@@ -144,14 +150,16 @@ mod tests {
 
         // Only 2 occurrences — below min_occurrences=3
         for i in 0..2 {
-            store.record_signal(
-                &format!("s{}", i),
-                "src/auth.ts",
-                "import-exists",
-                "error",
-                Some("./bad"),
-                None,
-            ).unwrap();
+            store
+                .record_signal(
+                    &format!("s{}", i),
+                    "src/auth.ts",
+                    "import-exists",
+                    "error",
+                    Some("./bad"),
+                    None,
+                )
+                .unwrap();
         }
 
         let patterns = detect_patterns(&conn, 3).unwrap();
@@ -165,12 +173,30 @@ mod tests {
 
         // 3 errors (weight 3 each = 9)
         for i in 0..3 {
-            store.record_signal(&format!("s{}", i), "src/a.ts", "import-exists", "error", Some("x"), None).unwrap();
+            store
+                .record_signal(
+                    &format!("s{}", i),
+                    "src/a.ts",
+                    "import-exists",
+                    "error",
+                    Some("x"),
+                    None,
+                )
+                .unwrap();
         }
 
         // 5 warnings (weight 1 each = 5)
         for i in 0..5 {
-            store.record_signal(&format!("s{}", i), "src/b.ts", "fn-exists", "warning", Some("y"), None).unwrap();
+            store
+                .record_signal(
+                    &format!("s{}", i),
+                    "src/b.ts",
+                    "fn-exists",
+                    "warning",
+                    Some("y"),
+                    None,
+                )
+                .unwrap();
         }
 
         let patterns = detect_patterns(&conn, 3).unwrap();

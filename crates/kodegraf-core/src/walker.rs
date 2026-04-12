@@ -95,15 +95,17 @@ fn walk_via_git_ls_files(repo_root: &Path, config: &Config) -> Option<Vec<PathBu
         }
 
         // Check config exclude patterns
-        let excluded = config.scan.exclude.iter().any(|pattern| rel_path.contains(pattern.as_str()));
+        let excluded = config
+            .scan
+            .exclude
+            .iter()
+            .any(|pattern| rel_path.contains(pattern.as_str()));
         if excluded {
             continue;
         }
 
         // Check include patterns
-        if !config.scan.include.is_empty()
-            && !config.scan.include.iter().any(|p| p == "**/*")
-        {
+        if !config.scan.include.is_empty() && !config.scan.include.iter().any(|p| p == "**/*") {
             let matches_include = config.scan.include.iter().any(|pattern| {
                 if let Some(prefix) = pattern.strip_suffix("/**/*") {
                     rel_path.starts_with(prefix)
@@ -171,22 +173,23 @@ fn walk_via_filesystem(repo_root: &Path, config: &Config) -> Result<Vec<PathBuf>
         let rel_path = path.strip_prefix(repo_root).unwrap_or(path);
         let rel_str = rel_path.to_string_lossy();
 
-        let excluded = config.scan.exclude.iter().any(|pattern| rel_str.contains(pattern.as_str()));
+        let excluded = config
+            .scan
+            .exclude
+            .iter()
+            .any(|pattern| rel_str.contains(pattern.as_str()));
         if excluded {
             continue;
         }
 
-        if !config.scan.include.is_empty()
-            && !config.scan.include.iter().any(|p| p == "**/*")
-        {
+        if !config.scan.include.is_empty() && !config.scan.include.iter().any(|p| p == "**/*") {
             let matches_include = config.scan.include.iter().any(|pattern| {
                 if let Some(prefix) = pattern.strip_suffix("/**/*") {
                     rel_str.starts_with(prefix)
                 } else if let Some(prefix) = pattern.strip_suffix("/**") {
                     rel_str.starts_with(prefix)
                 } else if let Some(prefix) = pattern.strip_suffix("/*") {
-                    rel_str.starts_with(prefix)
-                        && !rel_str[prefix.len() + 1..].contains('/')
+                    rel_str.starts_with(prefix) && !rel_str[prefix.len() + 1..].contains('/')
                 } else {
                     rel_str.as_ref() == pattern
                 }
@@ -220,7 +223,10 @@ mod tests {
         // Use filesystem fallback since tempdir isn't a git repo
         let files = walk_via_filesystem(dir.path(), &config).unwrap();
 
-        let names: Vec<String> = files.iter().map(|p| p.file_name().unwrap().to_string_lossy().to_string()).collect();
+        let names: Vec<String> = files
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().to_string())
+            .collect();
         assert!(names.contains(&"app.ts".to_string()));
         assert!(names.contains(&"main.py".to_string()));
         assert!(!names.contains(&"readme.md".to_string()));
@@ -238,7 +244,10 @@ mod tests {
         let config = Config::default();
         let files = walk_via_filesystem(dir.path(), &config).unwrap();
 
-        let names: Vec<String> = files.iter().map(|p| p.file_name().unwrap().to_string_lossy().to_string()).collect();
+        let names: Vec<String> = files
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().to_string())
+            .collect();
         assert!(names.contains(&"app.js".to_string()));
         assert!(!names.contains(&"dep.js".to_string()));
     }

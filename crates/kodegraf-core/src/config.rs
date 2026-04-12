@@ -94,8 +94,7 @@ impl Config {
             std::fs::create_dir_all(parent)?;
         }
 
-        let content = toml::to_string_pretty(self)
-            .context("Failed to serialize config")?;
+        let content = toml::to_string_pretty(self).context("Failed to serialize config")?;
 
         std::fs::write(path, content)
             .with_context(|| format!("Failed to write config to {}", path.display()))?;
@@ -125,7 +124,9 @@ impl Config {
             if let Some(ext) = entry.path().extension().and_then(|e| e.to_str()) {
                 let ext_with_dot = format!(".{}", ext);
                 for (lang, extensions) in LANGUAGE_EXTENSIONS {
-                    if extensions.contains(&ext_with_dot.as_str()) && !found_languages.contains(&lang.to_string()) {
+                    if extensions.contains(&ext_with_dot.as_str())
+                        && !found_languages.contains(&lang.to_string())
+                    {
                         found_languages.push(lang.to_string());
                     }
                 }
@@ -340,8 +341,17 @@ import-exists = "EXTREME"
     #[test]
     fn config_paths_are_correct() {
         let root = Path::new("/tmp/myproject");
-        assert_eq!(Config::config_dir(root), PathBuf::from("/tmp/myproject/.kodegraf"));
-        assert_eq!(Config::config_path(root), PathBuf::from("/tmp/myproject/.kodegraf/config.toml"));
-        assert_eq!(Config::graph_db_path(root), PathBuf::from("/tmp/myproject/.kodegraf/graph.db"));
+        assert_eq!(
+            Config::config_dir(root),
+            PathBuf::from("/tmp/myproject/.kodegraf")
+        );
+        assert_eq!(
+            Config::config_path(root),
+            PathBuf::from("/tmp/myproject/.kodegraf/config.toml")
+        );
+        assert_eq!(
+            Config::graph_db_path(root),
+            PathBuf::from("/tmp/myproject/.kodegraf/graph.db")
+        );
     }
 }

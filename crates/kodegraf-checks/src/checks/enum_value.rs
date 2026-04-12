@@ -12,12 +12,7 @@ impl Check for EnumValueCheck {
         CheckType::EnumValue
     }
 
-    fn check(
-        &self,
-        file_path: &str,
-        source: &str,
-        store: &GraphStore,
-    ) -> Vec<CheckResult> {
+    fn check(&self, file_path: &str, source: &str, store: &GraphStore) -> Vec<CheckResult> {
         let mut results = Vec::new();
 
         for (line_num, line) in source.lines().enumerate() {
@@ -25,9 +20,9 @@ impl Check for EnumValueCheck {
             for (enum_name, member_name) in accesses {
                 // Find the enum in the graph
                 let search = store.search_nodes(&enum_name, 5).unwrap_or_default();
-                let enum_node = search.iter().find(|n| {
-                    n.name == enum_name && n.kind == NodeKind::Enum
-                });
+                let enum_node = search
+                    .iter()
+                    .find(|n| n.name == enum_name && n.kind == NodeKind::Enum);
 
                 if let Some(enum_node) = enum_node {
                     // Get enum members (stored as children in the graph)
@@ -118,10 +113,9 @@ fn get_enum_members(store: &GraphStore, enum_qualified_name: &str) -> Vec<String
         )
         .ok()
         .and_then(|mut stmt| {
-            stmt.query_map(
-                rusqlite::params![enum_qualified_name],
-                |row| row.get::<_, String>(0),
-            )
+            stmt.query_map(rusqlite::params![enum_qualified_name], |row| {
+                row.get::<_, String>(0)
+            })
             .ok()
             .map(|rows| rows.filter_map(|r| r.ok()).collect())
         })
@@ -143,7 +137,10 @@ mod tests {
     fn extract_rust_enum_access() {
         let accesses = extract_enum_access("let status = BuildState::Processing;");
         assert_eq!(accesses.len(), 1);
-        assert_eq!(accesses[0], ("BuildState".to_string(), "Processing".to_string()));
+        assert_eq!(
+            accesses[0],
+            ("BuildState".to_string(), "Processing".to_string())
+        );
     }
 
     #[test]

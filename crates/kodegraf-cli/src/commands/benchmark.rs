@@ -36,19 +36,46 @@ pub fn run(question: &str) -> Result<()> {
     println!("\n## Comparison\n");
     match (without, with) {
         (Some(w), Some(k)) => {
-            let ratio = if k.total > 0 { w.total as f64 / k.total as f64 } else { 1.0 };
+            let ratio = if k.total > 0 {
+                w.total as f64 / k.total as f64
+            } else {
+                1.0
+            };
             let saved = w.total.saturating_sub(k.total);
-            let pct = if w.total > 0 { saved as f64 / w.total as f64 * 100.0 } else { 0.0 };
+            let pct = if w.total > 0 {
+                saved as f64 / w.total as f64 * 100.0
+            } else {
+                0.0
+            };
 
             println!("| Metric | Without Kodegraf | With Kodegraf | Savings |");
             println!("|--------|-----------------|---------------|---------|");
-            println!("| Input tokens | {} | {} | {} ({:.0}%) |",
-                w.input, k.input, w.input.saturating_sub(k.input),
-                if w.input > 0 { (w.input - k.input) as f64 / w.input as f64 * 100.0 } else { 0.0 });
-            println!("| Output tokens | {} | {} | {} |", w.output, k.output, w.output.saturating_sub(k.output));
-            println!("| **Total tokens** | **{}** | **{}** | **{} ({:.0}%)** |", w.total, k.total, saved, pct);
+            println!(
+                "| Input tokens | {} | {} | {} ({:.0}%) |",
+                w.input,
+                k.input,
+                w.input.saturating_sub(k.input),
+                if w.input > 0 {
+                    (w.input - k.input) as f64 / w.input as f64 * 100.0
+                } else {
+                    0.0
+                }
+            );
+            println!(
+                "| Output tokens | {} | {} | {} |",
+                w.output,
+                k.output,
+                w.output.saturating_sub(k.output)
+            );
+            println!(
+                "| **Total tokens** | **{}** | **{}** | **{} ({:.0}%)** |",
+                w.total, k.total, saved, pct
+            );
             println!("| **Reduction ratio** | — | — | **{:.1}x** |", ratio);
-            println!("| Time | {:.1}s | {:.1}s | |", w.duration_secs, k.duration_secs);
+            println!(
+                "| Time | {:.1}s | {:.1}s | |",
+                w.duration_secs, k.duration_secs
+            );
             println!("| Tool calls | {} | {} | |", w.tool_calls, k.tool_calls);
         }
         _ => {
@@ -81,10 +108,20 @@ struct RunResult {
 fn run_claude_query(question: &str, cwd: &std::path::Path) -> Option<RunResult> {
     let start = Instant::now();
 
-    eprintln!("  Running claude -p \"{}\" ...", &question[..question.len().min(50)]);
+    eprintln!(
+        "  Running claude -p \"{}\" ...",
+        &question[..question.len().min(50)]
+    );
 
     let output = Command::new("claude")
-        .args(["-p", question, "--output-format", "json", "--max-turns", "5"])
+        .args([
+            "-p",
+            question,
+            "--output-format",
+            "json",
+            "--max-turns",
+            "5",
+        ])
         .current_dir(cwd)
         .output()
         .ok()?;
@@ -135,11 +172,20 @@ fn extract_token_count(data: &serde_json::Value, key: &str) -> usize {
         return v as usize;
     }
     // Try under "usage"
-    if let Some(v) = data.get("usage").and_then(|u| u.get(key)).and_then(|v| v.as_u64()) {
+    if let Some(v) = data
+        .get("usage")
+        .and_then(|u| u.get(key))
+        .and_then(|v| v.as_u64())
+    {
         return v as usize;
     }
     // Try under "result" -> "usage"
-    if let Some(v) = data.get("result").and_then(|r| r.get("usage")).and_then(|u| u.get(key)).and_then(|v| v.as_u64()) {
+    if let Some(v) = data
+        .get("result")
+        .and_then(|r| r.get("usage"))
+        .and_then(|u| u.get(key))
+        .and_then(|v| v.as_u64())
+    {
         return v as usize;
     }
     // Estimate from text length if no token data

@@ -98,7 +98,7 @@ pub fn full_build(repo_root: &Path, config: &Config, store: &GraphStore) -> Resu
     let _ = store.connection().execute_batch(
         "DROP TRIGGER IF EXISTS nodes_ai;
          DROP TRIGGER IF EXISTS nodes_ad;
-         DROP TRIGGER IF EXISTS nodes_au;"
+         DROP TRIGGER IF EXISTS nodes_au;",
     );
 
     let walk_start = std::time::Instant::now();
@@ -157,8 +157,12 @@ pub fn full_build(repo_root: &Path, config: &Config, store: &GraphStore) -> Resu
                         }
                         let done = progress_ref.fetch_add(1, Ordering::Relaxed) + 1;
                         if done % progress_interval == 0 {
-                            eprintln!("  [{}/{}] {:.0}%", done, parseable_count,
-                                done as f64 / parseable_count as f64 * 100.0);
+                            eprintln!(
+                                "  [{}/{}] {:.0}%",
+                                done,
+                                parseable_count,
+                                done as f64 / parseable_count as f64 * 100.0
+                            );
                         }
                     }
                 });
@@ -171,8 +175,14 @@ pub fn full_build(repo_root: &Path, config: &Config, store: &GraphStore) -> Resu
                     store.begin_transaction().unwrap();
                 }
                 store.delete_file(&pf.rel_path).unwrap();
-                for node in &pf.result.nodes { store.upsert_node(node).unwrap(); nodes_created += 1; }
-                for edge in &pf.result.edges { store.insert_edge(edge).unwrap(); edges_created += 1; }
+                for node in &pf.result.nodes {
+                    store.upsert_node(node).unwrap();
+                    nodes_created += 1;
+                }
+                for edge in &pf.result.edges {
+                    store.insert_edge(edge).unwrap();
+                    edges_created += 1;
+                }
                 files_parsed += 1;
             }
         });
@@ -180,8 +190,12 @@ pub fn full_build(repo_root: &Path, config: &Config, store: &GraphStore) -> Resu
         // Serial mode (default, safest — avoids C-level tree-sitter crashes in threads)
         for (i, &(file_path, lang)) in parseable.iter().enumerate() {
             if i > 0 && i % progress_interval == 0 {
-                eprintln!("  [{}/{}] {:.0}%", i, parseable_count,
-                    i as f64 / parseable_count as f64 * 100.0);
+                eprintln!(
+                    "  [{}/{}] {:.0}%",
+                    i,
+                    parseable_count,
+                    i as f64 / parseable_count as f64 * 100.0
+                );
             }
             if files_parsed > 0 && files_parsed % batch_size == 0 {
                 store.commit()?;
@@ -189,8 +203,14 @@ pub fn full_build(repo_root: &Path, config: &Config, store: &GraphStore) -> Resu
             }
             if let Some(pf) = parse_one_file(file_path, repo_root, lang) {
                 store.delete_file(&pf.rel_path)?;
-                for node in &pf.result.nodes { store.upsert_node(node)?; nodes_created += 1; }
-                for edge in &pf.result.edges { store.insert_edge(edge)?; edges_created += 1; }
+                for node in &pf.result.nodes {
+                    store.upsert_node(node)?;
+                    nodes_created += 1;
+                }
+                for edge in &pf.result.edges {
+                    store.insert_edge(edge)?;
+                    edges_created += 1;
+                }
                 files_parsed += 1;
             }
         }
@@ -202,9 +222,11 @@ pub fn full_build(repo_root: &Path, config: &Config, store: &GraphStore) -> Resu
 
     eprintln!(
         "  Parsed+stored {} files ({} skipped) in {:.1}s. {} nodes, {} edges.",
-        files_parsed, files_skipped,
+        files_parsed,
+        files_skipped,
         parse_start.elapsed().as_secs_f64(),
-        nodes_created, edges_created,
+        nodes_created,
+        edges_created,
     );
 
     // ── Phase 4: Rebuild FTS5 index + restore triggers ──
@@ -229,9 +251,12 @@ pub fn full_build(repo_root: &Path, config: &Config, store: &GraphStore) -> Resu
              VALUES ('delete', old.id, old.name, old.qualified_name, old.file_path, old.signature);
              INSERT INTO nodes_fts(rowid, name, qualified_name, file_path, signature)
              VALUES (new.id, new.name, new.qualified_name, new.file_path, new.signature);
-         END;"
+         END;",
     );
-    eprintln!("  FTS5 rebuilt in {:.1}s.", fts_start.elapsed().as_secs_f64());
+    eprintln!(
+        "  FTS5 rebuilt in {:.1}s.",
+        fts_start.elapsed().as_secs_f64()
+    );
 
     // ── Phase 5: Edge resolution ──
     let mut resolver = ImportResolver::new(repo_root);
@@ -258,7 +283,11 @@ pub fn full_build(repo_root: &Path, config: &Config, store: &GraphStore) -> Resu
         match crate::flows::detect_flows(store, 8) {
             Ok(flows) => {
                 let stored = crate::flows::store_flows(store, &flows).unwrap_or(0);
-                eprintln!("  {} flows detected in {:.1}s.", stored, flow_start.elapsed().as_secs_f64());
+                eprintln!(
+                    "  {} flows detected in {:.1}s.",
+                    stored,
+                    flow_start.elapsed().as_secs_f64()
+                );
             }
             Err(e) => eprintln!("  Flow detection skipped: {}", e),
         }
@@ -586,7 +615,7 @@ fn resolve_import_edges_batch(store: &GraphStore, resolver: &mut ImportResolver)
         "SELECT e.id, e.source_qualified, e.target_qualified, n.language \
          FROM edges e \
          LEFT JOIN nodes n ON n.file_path = e.source_qualified AND n.kind = 'file' \
-         WHERE e.kind = 'imports_from' AND e.target_qualified NOT LIKE '%/%'"
+         WHERE e.kind = 'imports_from' AND e.target_qualified NOT LIKE '%/%'",
     )?;
 
     let edges: Vec<(i64, String, String, Option<String>)> = stmt
@@ -642,7 +671,8 @@ fn resolve_edges(store: &GraphStore) -> Result<usize> {
 
     // Build a map: stem (without extension) → full file path
     // Also map: bare name → full path for direct lookups
-    let mut stem_to_path: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut stem_to_path: std::collections::HashMap<String, String> =
+        std::collections::HashMap::new();
     for fp in &file_paths {
         // Strip extension: "apps/percy/src/App.jsx" → "apps/percy/src/App"
         let stem = strip_extensions(fp);
@@ -650,14 +680,19 @@ fn resolve_edges(store: &GraphStore) -> Result<usize> {
 
         // Also map the basename without extension: "App" → full path (last one wins for conflicts)
         if let Some(basename) = stem.rsplit('/').next() {
-            stem_to_path.entry(basename.to_string()).or_insert_with(|| fp.clone());
+            stem_to_path
+                .entry(basename.to_string())
+                .or_insert_with(|| fp.clone());
         }
     }
 
     // Build a map: function name → qualified_name for call resolution
-    let mut fn_name_to_qn: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut fn_name_to_qn: std::collections::HashMap<String, String> =
+        std::collections::HashMap::new();
     {
-        let mut stmt = conn.prepare("SELECT name, qualified_name FROM nodes WHERE kind IN ('function', 'class')")?;
+        let mut stmt = conn.prepare(
+            "SELECT name, qualified_name FROM nodes WHERE kind IN ('function', 'class')",
+        )?;
         let rows = stmt.query_map([], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?;
@@ -692,9 +727,8 @@ fn resolve_edges(store: &GraphStore) -> Result<usize> {
 
     // Resolve call edges: target_qualified from bare function name → qualified_name
     {
-        let mut stmt = conn.prepare(
-            "SELECT id, target_qualified FROM edges WHERE kind = 'calls'"
-        )?;
+        let mut stmt =
+            conn.prepare("SELECT id, target_qualified FROM edges WHERE kind = 'calls'")?;
         let edges: Vec<(i64, String)> = stmt
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -757,7 +791,10 @@ fn resolve_import_path(
         // Try exact match as a full path stem
         if let Some(resolved) = stem_to_path.get(import_path) {
             // Only accept if it's not a mock/test file (avoid resolving to test mocks)
-            if !resolved.contains("/mock") && !resolved.contains("/test-kit/") && !resolved.contains("__mocks__") {
+            if !resolved.contains("/mock")
+                && !resolved.contains("/test-kit/")
+                && !resolved.contains("__mocks__")
+            {
                 return Some(resolved.clone());
             }
         }
@@ -796,7 +833,9 @@ fn normalize_path(base_dir: &str, relative: &str) -> String {
     for segment in relative.split('/') {
         match segment {
             "." | "" => {}
-            ".." => { parts.pop(); }
+            ".." => {
+                parts.pop();
+            }
             other => parts.push(other),
         }
     }
@@ -806,7 +845,10 @@ fn normalize_path(base_dir: &str, relative: &str) -> String {
 
 /// Strip file extensions (handles .ts, .tsx, .js, .jsx, .py, .rb, etc.)
 fn strip_extensions(path: &str) -> String {
-    let extensions = [".tsx", ".jsx", ".ts", ".js", ".mjs", ".cjs", ".py", ".rb", ".go", ".rs", ".java", ".scala", ".cs", ".cpp", ".c", ".h"];
+    let extensions = [
+        ".tsx", ".jsx", ".ts", ".js", ".mjs", ".cjs", ".py", ".rb", ".go", ".rs", ".java",
+        ".scala", ".cs", ".cpp", ".c", ".h",
+    ];
     for ext in &extensions {
         if path.ends_with(ext) {
             return path[..path.len() - ext.len()].to_string();

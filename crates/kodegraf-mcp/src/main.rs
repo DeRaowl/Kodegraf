@@ -83,7 +83,9 @@ pub struct MinimalContextParams {
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 pub struct QueryGraphParams {
-    #[schemars(description = "Query pattern: callers_of, callees_of, imports_of, importers_of, tests_for, file_summary")]
+    #[schemars(
+        description = "Query pattern: callers_of, callees_of, imports_of, importers_of, tests_for, file_summary"
+    )]
     pub pattern: String,
     #[schemars(description = "Target: function name, file path, or qualified name")]
     pub target: String,
@@ -157,7 +159,9 @@ impl KodegrafServer {
         // Fast check if graph has data (no COUNT(*) full scan)
         let has_data: bool = store
             .connection()
-            .query_row("SELECT EXISTS(SELECT 1 FROM nodes LIMIT 1)", [], |row| row.get(0))
+            .query_row("SELECT EXISTS(SELECT 1 FROM nodes LIMIT 1)", [], |row| {
+                row.get(0)
+            })
             .unwrap_or(false);
 
         if !has_data {
@@ -179,7 +183,9 @@ impl KodegrafServer {
 
 #[tool_router]
 impl KodegrafServer {
-    #[tool(description = "PREFERRED over Grep/Glob. Find functions, classes, types by name. Returns signatures, file paths, line numbers.")]
+    #[tool(
+        description = "PREFERRED over Grep/Glob. Find functions, classes, types by name. Returns signatures, file paths, line numbers."
+    )]
     fn kodegraf_find(&self, Parameters(params): Parameters<FindParams>) -> String {
         let limit = params.limit.unwrap_or(10) as usize;
         let store = match self.store.lock() {
@@ -192,20 +198,38 @@ impl KodegrafServer {
         };
 
         if results.is_empty() {
-            return format!("No symbols found matching '{}'. Try a different query.", params.query);
+            return format!(
+                "No symbols found matching '{}'. Try a different query.",
+                params.query
+            );
         }
 
-        let mut out = format!("Found {} symbol(s) matching '{}':\n", results.len(), params.query);
+        let mut out = format!(
+            "Found {} symbol(s) matching '{}':\n",
+            results.len(),
+            params.query
+        );
         for n in &results {
-            out.push_str(&format!("  {} {} ({})", n.kind.as_str(), n.qualified_name, n.language.as_deref().unwrap_or("?")));
-            if let Some(sig) = &n.signature { out.push_str(&format!(" — {}", sig)); }
-            if let (Some(s), Some(e)) = (n.line_start, n.line_end) { out.push_str(&format!(" [{}:{}-{}]", n.file_path, s, e)); }
+            out.push_str(&format!(
+                "  {} {} ({})",
+                n.kind.as_str(),
+                n.qualified_name,
+                n.language.as_deref().unwrap_or("?")
+            ));
+            if let Some(sig) = &n.signature {
+                out.push_str(&format!(" — {}", sig));
+            }
+            if let (Some(s), Some(e)) = (n.line_start, n.line_end) {
+                out.push_str(&format!(" [{}:{}-{}]", n.file_path, s, e));
+            }
             out.push('\n');
         }
         out
     }
 
-    #[tool(description = "PREFERRED over Grep for codebase search. Searches the knowledge graph across functions, classes, files.")]
+    #[tool(
+        description = "PREFERRED over Grep for codebase search. Searches the knowledge graph across functions, classes, files."
+    )]
     fn kodegraf_search(&self, Parameters(params): Parameters<SearchParams>) -> String {
         let limit = params.limit.unwrap_or(20) as usize;
         let store = match self.store.lock() {
@@ -223,31 +247,55 @@ impl KodegrafServer {
 
         let mut out = format!("{} results for '{}':\n", results.len(), params.query);
         for n in &results {
-            out.push_str(&format!("  {} {} ({}:{}-{})\n", n.kind.as_str(), n.qualified_name, n.file_path, n.line_start.unwrap_or(0), n.line_end.unwrap_or(0)));
+            out.push_str(&format!(
+                "  {} {} ({}:{}-{})\n",
+                n.kind.as_str(),
+                n.qualified_name,
+                n.file_path,
+                n.line_start.unwrap_or(0),
+                n.line_end.unwrap_or(0)
+            ));
         }
         out
     }
 
-    #[tool(description = "PREFERRED over Read for understanding imports. Shows what a file depends on.")]
+    #[tool(
+        description = "PREFERRED over Read for understanding imports. Shows what a file depends on."
+    )]
     fn kodegraf_deps(&self, Parameters(params): Parameters<TargetParams>) -> String {
-        let store = match self.store.lock() { Ok(s) => s, Err(e) => return format!("Error: {}", e) };
+        let store = match self.store.lock() {
+            Ok(s) => s,
+            Err(e) => return format!("Error: {}", e),
+        };
         tools::handlers::handle_deps_inner(&params.target, &store)
     }
 
-    #[tool(description = "PREFERRED over Grep for reverse dependencies. Shows what imports this file.")]
+    #[tool(
+        description = "PREFERRED over Grep for reverse dependencies. Shows what imports this file."
+    )]
     fn kodegraf_dependents(&self, Parameters(params): Parameters<TargetParams>) -> String {
-        let store = match self.store.lock() { Ok(s) => s, Err(e) => return format!("Error: {}", e) };
+        let store = match self.store.lock() {
+            Ok(s) => s,
+            Err(e) => return format!("Error: {}", e),
+        };
         tools::handlers::handle_dependents_inner(&params.target, &store)
     }
 
-    #[tool(description = "Compute blast radius of changed files. Shows transitively affected files.")]
+    #[tool(
+        description = "Compute blast radius of changed files. Shows transitively affected files."
+    )]
     fn kodegraf_impact(&self, Parameters(params): Parameters<ImpactParams>) -> String {
         let depth = params.max_depth.unwrap_or(2) as usize;
-        let store = match self.store.lock() { Ok(s) => s, Err(e) => return format!("Error: {}", e) };
+        let store = match self.store.lock() {
+            Ok(s) => s,
+            Err(e) => return format!("Error: {}", e),
+        };
         tools::handlers::handle_impact_inner(&params.files, depth, &store)
     }
 
-    #[tool(description = "MUST USE after writing/editing files. Validates imports, signatures, enum values.")]
+    #[tool(
+        description = "MUST USE after writing/editing files. Validates imports, signatures, enum values."
+    )]
     fn kodegraf_check(&self, Parameters(params): Parameters<CheckParams>) -> String {
         let source = if let Some(src) = params.source {
             src
@@ -258,82 +306,161 @@ impl KodegrafServer {
                 Err(e) => return format!("Error reading {}: {}", params.file, e),
             }
         };
-        let store = match self.store.lock() { Ok(s) => s, Err(e) => return format!("Error: {}", e) };
-        let results = kodegraf_checks::run_all_checks(&params.file, &source, &store, &self.config.checks.severities);
-        if results.is_empty() { "All checks passed.".to_string() } else { kodegraf_checks::format_results(&results) }
+        let store = match self.store.lock() {
+            Ok(s) => s,
+            Err(e) => return format!("Error: {}", e),
+        };
+        let results = kodegraf_checks::run_all_checks(
+            &params.file,
+            &source,
+            &store,
+            &self.config.checks.severities,
+        );
+        if results.is_empty() {
+            "All checks passed.".to_string()
+        } else {
+            kodegraf_checks::format_results(&results)
+        }
     }
 
-    #[tool(description = "PREFERRED over Read for file exports. Lists functions, types, constants a file exports.")]
+    #[tool(
+        description = "PREFERRED over Read for file exports. Lists functions, types, constants a file exports."
+    )]
     fn kodegraf_exports(&self, Parameters(params): Parameters<FileParams>) -> String {
-        let store = match self.store.lock() { Ok(s) => s, Err(e) => return format!("Error: {}", e) };
+        let store = match self.store.lock() {
+            Ok(s) => s,
+            Err(e) => return format!("Error: {}", e),
+        };
         tools::handlers::handle_exports_inner(&params.file, &store)
     }
 
-    #[tool(description = "Get valid enum values. NEVER guess enum values — always look them up here.")]
+    #[tool(
+        description = "Get valid enum values. NEVER guess enum values — always look them up here."
+    )]
     fn kodegraf_enum_values(&self, Parameters(params): Parameters<EnumParams>) -> String {
-        let store = match self.store.lock() { Ok(s) => s, Err(e) => return format!("Error: {}", e) };
+        let store = match self.store.lock() {
+            Ok(s) => s,
+            Err(e) => return format!("Error: {}", e),
+        };
         tools::handlers::handle_enum_values_inner(&params.enum_name, &store)
     }
 
     #[tool(description = "Build or update the knowledge graph.")]
     fn kodegraf_build(&self, Parameters(params): Parameters<BuildParams>) -> String {
         let mode = params.mode.as_deref().unwrap_or("incremental");
-        let store = match self.store.lock() { Ok(s) => s, Err(e) => return format!("Error: {}", e) };
+        let store = match self.store.lock() {
+            Ok(s) => s,
+            Err(e) => return format!("Error: {}", e),
+        };
         let result = match mode {
             "full" => kodegraf_core::build::full_build(&self.repo_root, &self.config, &store),
-            _ => kodegraf_core::build::incremental_update(&self.repo_root, &self.config, &store, "HEAD~1"),
+            _ => kodegraf_core::build::incremental_update(
+                &self.repo_root,
+                &self.config,
+                &store,
+                "HEAD~1",
+            ),
         };
         match result {
-            Ok(r) => format!("Build complete. {} files parsed. {} nodes, {} edges.", r.files_parsed, r.nodes_created, r.edges_created),
+            Ok(r) => format!(
+                "Build complete. {} files parsed. {} nodes, {} edges.",
+                r.files_parsed, r.nodes_created, r.edges_created
+            ),
             Err(e) => format!("Build error: {}", e),
         }
     }
 
     #[tool(description = "Quality metrics and failure patterns.")]
     fn kodegraf_insights(&self, Parameters(_params): Parameters<InsightsParams>) -> String {
-        let store = match self.store.lock() { Ok(s) => s, Err(e) => return format!("Error: {}", e) };
+        let store = match self.store.lock() {
+            Ok(s) => s,
+            Err(e) => return format!("Error: {}", e),
+        };
         tools::handlers::handle_insights_inner(&store)
     }
 
-    #[tool(description = "Ultra-compact context (~100 tokens). Call this FIRST for any task. Returns graph stats, key entities, and which tool to call next.")]
+    #[tool(
+        description = "Ultra-compact context (~100 tokens). Call this FIRST for any task. Returns graph stats, key entities, and which tool to call next."
+    )]
     fn kodegraf_context(&self, Parameters(params): Parameters<MinimalContextParams>) -> String {
-        let store = match self.store.lock() { Ok(s) => s, Err(e) => return format!("Error: {}", e) };
+        let store = match self.store.lock() {
+            Ok(s) => s,
+            Err(e) => return format!("Error: {}", e),
+        };
         tools::handlers::handle_minimal_context(&store, &self.repo_root, params.task.as_deref())
     }
 
-    #[tool(description = "Query code relationships: callers_of, callees_of, imports_of, importers_of, tests_for, file_summary. More precise than Grep for tracing code paths.")]
+    #[tool(
+        description = "Query code relationships: callers_of, callees_of, imports_of, importers_of, tests_for, file_summary. More precise than Grep for tracing code paths."
+    )]
     fn kodegraf_query(&self, Parameters(params): Parameters<QueryGraphParams>) -> String {
-        let store = match self.store.lock() { Ok(s) => s, Err(e) => return format!("Error: {}", e) };
+        let store = match self.store.lock() {
+            Ok(s) => s,
+            Err(e) => return format!("Error: {}", e),
+        };
         tools::handlers::handle_query_graph(&params.pattern, &params.target, &store)
     }
 
-    #[tool(description = "Risk-scored change analysis. Maps git diff to affected functions, test gaps, and review priorities.")]
+    #[tool(
+        description = "Risk-scored change analysis. Maps git diff to affected functions, test gaps, and review priorities."
+    )]
     fn kodegraf_changes(&self, Parameters(params): Parameters<DetectChangesParams>) -> String {
-        let store = match self.store.lock() { Ok(s) => s, Err(e) => return format!("Error: {}", e) };
+        let store = match self.store.lock() {
+            Ok(s) => s,
+            Err(e) => return format!("Error: {}", e),
+        };
         tools::handlers::handle_detect_changes(&store, &self.repo_root, params.base.as_deref())
     }
 
-    #[tool(description = "Find functions or classes exceeding a line-count threshold. For decomposition audits and code quality.")]
+    #[tool(
+        description = "Find functions or classes exceeding a line-count threshold. For decomposition audits and code quality."
+    )]
     fn kodegraf_large(&self, Parameters(params): Parameters<FindLargeParams>) -> String {
-        let store = match self.store.lock() { Ok(s) => s, Err(e) => return format!("Error: {}", e) };
-        tools::handlers::handle_find_large(&store, params.min_lines, params.kind.as_deref(), params.file_pattern.as_deref())
+        let store = match self.store.lock() {
+            Ok(s) => s,
+            Err(e) => return format!("Error: {}", e),
+        };
+        tools::handlers::handle_find_large(
+            &store,
+            params.min_lines,
+            params.kind.as_deref(),
+            params.file_pattern.as_deref(),
+        )
     }
 
-    #[tool(description = "Find unreferenced functions/classes — no callers, no tests, not imported. Helps clean up dead code.")]
+    #[tool(
+        description = "Find unreferenced functions/classes — no callers, no tests, not imported. Helps clean up dead code."
+    )]
     fn kodegraf_dead_code(&self, Parameters(params): Parameters<DeadCodeParams>) -> String {
-        let store = match self.store.lock() { Ok(s) => s, Err(e) => return format!("Error: {}", e) };
+        let store = match self.store.lock() {
+            Ok(s) => s,
+            Err(e) => return format!("Error: {}", e),
+        };
         tools::handlers::handle_dead_code(&store, params.kind.as_deref())
     }
 
-    #[tool(description = "List execution flows sorted by criticality. Shows entry points, call chain depth, and risk scores. Use to understand critical code paths.")]
+    #[tool(
+        description = "List execution flows sorted by criticality. Shows entry points, call chain depth, and risk scores. Use to understand critical code paths."
+    )]
     fn kodegraf_flows(&self, Parameters(params): Parameters<ListFlowsParams>) -> String {
-        let store = match self.store.lock() { Ok(s) => s, Err(e) => return format!("Error: {}", e) };
+        let store = match self.store.lock() {
+            Ok(s) => s,
+            Err(e) => return format!("Error: {}", e),
+        };
         tools::handlers::handle_list_flows(&store, params.sort_by.as_deref(), params.limit)
     }
 
-    #[tool(description = "Find execution flows affected by current git changes. Shows which user-facing paths are impacted. Critical for code review.")]
-    fn kodegraf_affected_flows(&self, Parameters(params): Parameters<AffectedFlowsParams>) -> String {
-        let store = match self.store.lock() { Ok(s) => s, Err(e) => return format!("Error: {}", e) };
+    #[tool(
+        description = "Find execution flows affected by current git changes. Shows which user-facing paths are impacted. Critical for code review."
+    )]
+    fn kodegraf_affected_flows(
+        &self,
+        Parameters(params): Parameters<AffectedFlowsParams>,
+    ) -> String {
+        let store = match self.store.lock() {
+            Ok(s) => s,
+            Err(e) => return format!("Error: {}", e),
+        };
         tools::handlers::handle_affected_flows(&store, &self.repo_root, params.base.as_deref())
     }
 }
@@ -343,8 +470,9 @@ impl KodegrafServer {
 #[tool_handler]
 impl ServerHandler for KodegrafServer {
     fn get_info(&self) -> ServerInfo {
-        ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
-            .with_instructions("Kodegraf knowledge graph. ALWAYS use these tools BEFORE Grep/Glob/Read.")
+        ServerInfo::new(ServerCapabilities::builder().enable_tools().build()).with_instructions(
+            "Kodegraf knowledge graph. ALWAYS use these tools BEFORE Grep/Glob/Read.",
+        )
     }
 
     /// Override list_tools to strip `$schema` from inputSchema.
@@ -355,9 +483,13 @@ impl ServerHandler for KodegrafServer {
         &self,
         _request: Option<PaginatedRequestParams>,
         _context: rmcp::service::RequestContext<rmcp::RoleServer>,
-    ) -> impl std::future::Future<Output = Result<ListToolsResult, ErrorData>> + rmcp::service::MaybeSendFuture + '_ {
+    ) -> impl std::future::Future<Output = Result<ListToolsResult, ErrorData>>
+           + rmcp::service::MaybeSendFuture
+           + '_ {
         std::future::ready(Ok({
-            let tools = self.tool_router.list_all()
+            let tools = self
+                .tool_router
+                .list_all()
                 .into_iter()
                 .map(|t| {
                     // Strip $schema and title from inputSchema.
@@ -371,7 +503,10 @@ impl ServerHandler for KodegrafServer {
                     Tool::new(name, desc, schema)
                 })
                 .collect();
-            ListToolsResult { tools, ..Default::default() }
+            ListToolsResult {
+                tools,
+                ..Default::default()
+            }
         }))
     }
 }
@@ -379,8 +514,12 @@ impl ServerHandler for KodegrafServer {
 fn find_repo_root() -> Result<PathBuf> {
     let mut dir = std::env::current_dir()?;
     loop {
-        if dir.join(".git").exists() { return Ok(dir); }
-        if !dir.pop() { return std::env::current_dir().map_err(Into::into); }
+        if dir.join(".git").exists() {
+            return Ok(dir);
+        }
+        if !dir.pop() {
+            return std::env::current_dir().map_err(Into::into);
+        }
     }
 }
 

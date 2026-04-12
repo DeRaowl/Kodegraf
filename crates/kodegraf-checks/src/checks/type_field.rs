@@ -12,12 +12,7 @@ impl Check for TypeFieldCheck {
         CheckType::TypeField
     }
 
-    fn check(
-        &self,
-        file_path: &str,
-        source: &str,
-        store: &GraphStore,
-    ) -> Vec<CheckResult> {
+    fn check(&self, file_path: &str, source: &str, store: &GraphStore) -> Vec<CheckResult> {
         let mut results = Vec::new();
 
         for (line_num, line) in source.lines().enumerate() {
@@ -33,9 +28,7 @@ impl Check for TypeFieldCheck {
                 // Find the type in the graph
                 let search = store.search_nodes(&type_name, 3).unwrap_or_default();
                 let type_node = search.iter().find(|n| {
-                    n.name == type_name
-                        && (n.kind == NodeKind::Type
-                            || n.kind == NodeKind::Class)
+                    n.name == type_name && (n.kind == NodeKind::Type || n.kind == NodeKind::Class)
                 });
 
                 if let Some(type_node) = type_node {
@@ -49,7 +42,9 @@ impl Check for TypeFieldCheck {
                             line: Some(line_num as i64 + 1),
                             message: format!(
                                 "'{}' is not a known field of type '{}'. Known fields: {}",
-                                field_name, type_name, fields.join(", ")
+                                field_name,
+                                type_name,
+                                fields.join(", ")
                             ),
                             wrote_value: Some(field_name),
                             suggested_value: suggestion,
@@ -72,13 +67,17 @@ fn extract_field_access(line: &str) -> Vec<(String, String)> {
     while i < chars.len() {
         if chars[i] == '.' && i > 0 && i + 1 < chars.len() {
             let mut type_start = i;
-            while type_start > 0 && (chars[type_start - 1].is_alphanumeric() || chars[type_start - 1] == '_') {
+            while type_start > 0
+                && (chars[type_start - 1].is_alphanumeric() || chars[type_start - 1] == '_')
+            {
                 type_start -= 1;
             }
             let type_name: String = chars[type_start..i].iter().collect();
 
             let mut field_end = i + 1;
-            while field_end < chars.len() && (chars[field_end].is_alphanumeric() || chars[field_end] == '_') {
+            while field_end < chars.len()
+                && (chars[field_end].is_alphanumeric() || chars[field_end] == '_')
+            {
                 field_end += 1;
             }
             let field_name: String = chars[i + 1..field_end].iter().collect();

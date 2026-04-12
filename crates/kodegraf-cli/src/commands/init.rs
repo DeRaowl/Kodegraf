@@ -20,8 +20,20 @@ pub fn run() -> Result<()> {
 
     println!("Initialized Kodegraf in {}", repo_root.display());
     println!();
-    println!("  Config:   {}", config_path.strip_prefix(&repo_root).unwrap_or(&config_path).display());
-    println!("  Database: {}", db_path.strip_prefix(&repo_root).unwrap_or(&db_path).display());
+    println!(
+        "  Config:   {}",
+        config_path
+            .strip_prefix(&repo_root)
+            .unwrap_or(&config_path)
+            .display()
+    );
+    println!(
+        "  Database: {}",
+        db_path
+            .strip_prefix(&repo_root)
+            .unwrap_or(&db_path)
+            .display()
+    );
     println!("  Languages: {}", config.scan.languages.join(", "));
     println!();
     println!("Next steps:");

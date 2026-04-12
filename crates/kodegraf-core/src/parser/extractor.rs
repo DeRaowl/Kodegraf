@@ -37,7 +37,11 @@ pub fn extract_file(
     nodes.push(GraphNode {
         id: 0,
         kind: NodeKind::File,
-        name: file_path.rsplit('/').next().unwrap_or(file_path).to_string(),
+        name: file_path
+            .rsplit('/')
+            .next()
+            .unwrap_or(file_path)
+            .to_string(),
         qualified_name: file_path.to_string(),
         file_path: file_path.to_string(),
         line_start: Some(1),
@@ -170,10 +174,18 @@ fn walk_node(
             let mut cursor = node.walk();
             for child in node.children(&mut cursor) {
                 walk_node(
-                    child, file_path, source, lang,
-                    class_types, function_types, import_types, call_types,
+                    child,
+                    file_path,
+                    source,
+                    lang,
+                    class_types,
+                    function_types,
+                    import_types,
+                    call_types,
                     constant_types,
-                    nodes, edges, Some(&name),
+                    nodes,
+                    edges,
+                    Some(&name),
                 );
             }
             return; // Don't recurse again below
@@ -269,10 +281,18 @@ fn walk_node(
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
         walk_node(
-            child, file_path, source, lang,
-            class_types, function_types, import_types, call_types,
+            child,
+            file_path,
+            source,
+            lang,
+            class_types,
+            function_types,
+            import_types,
+            call_types,
             constant_types,
-            nodes, edges, parent_class,
+            nodes,
+            edges,
+            parent_class,
         );
     }
 }
@@ -428,12 +448,14 @@ fn extract_destructured_names(
     for child in pattern.children(&mut cursor) {
         // shorthand_property_identifier_pattern: { A } or property identifier
         let name = match child.kind() {
-            "shorthand_property_identifier_pattern" | "shorthand_property_identifier" => {
-                child.utf8_text(source.as_bytes()).ok().map(|s| s.to_string())
-            }
+            "shorthand_property_identifier_pattern" | "shorthand_property_identifier" => child
+                .utf8_text(source.as_bytes())
+                .ok()
+                .map(|s| s.to_string()),
             "pair_pattern" => {
                 // { A: B } — extract B (the local name)
-                child.child_by_field_name("value")
+                child
+                    .child_by_field_name("value")
                     .and_then(|v| v.utf8_text(source.as_bytes()).ok())
                     .map(|s| s.to_string())
             }
@@ -450,7 +472,8 @@ fn extract_destructured_names(
             }
 
             // Destructured exports are typically Functions (hooks) or Constants
-            let kind = if name.starts_with("use") && name.len() > 3
+            let kind = if name.starts_with("use")
+                && name.len() > 3
                 && name.chars().nth(3).map_or(false, |c| c.is_uppercase())
             {
                 NodeKind::Function // React hooks / RTK Query hooks
@@ -506,7 +529,10 @@ fn collect_import_map(root: Node, source: &str, lang: SupportedLanguage) -> Impo
             let mut found = false;
             let mut ec = child.walk();
             for sub in child.children(&mut ec) {
-                if sub.kind() == "import_statement" { found = true; break; }
+                if sub.kind() == "import_statement" {
+                    found = true;
+                    break;
+                }
             }
             found
         };
@@ -520,7 +546,10 @@ fn collect_import_map(root: Node, source: &str, lang: SupportedLanguage) -> Impo
             let mut ec2 = child.walk();
             let mut import_child = None;
             for sub in child.children(&mut ec2) {
-                if sub.kind() == "import_statement" { import_child = Some(sub); break; }
+                if sub.kind() == "import_statement" {
+                    import_child = Some(sub);
+                    break;
+                }
             }
             match import_child {
                 Some(ic) => ic,
@@ -543,7 +572,9 @@ fn collect_import_map(root: Node, source: &str, lang: SupportedLanguage) -> Impo
                 // from X import A, B / from X import A as B
                 collect_python_import_names(&target, source, &module_path, &mut import_map);
             }
-            SupportedLanguage::JavaScript | SupportedLanguage::TypeScript | SupportedLanguage::Tsx => {
+            SupportedLanguage::JavaScript
+            | SupportedLanguage::TypeScript
+            | SupportedLanguage::Tsx => {
                 collect_js_import_names(&target, source, &module_path, &mut import_map);
             }
             _ => {
@@ -629,7 +660,8 @@ fn collect_js_named_imports(node: &Node, source: &str, module: &str, map: &mut I
     for child in node.children(&mut cursor) {
         if child.kind() == "import_specifier" {
             // Check for alias: import { A as B } → local name is B
-            let local_name = child.child_by_field_name("alias")
+            let local_name = child
+                .child_by_field_name("alias")
                 .or_else(|| child.child_by_field_name("name"))
                 .and_then(|n| n.utf8_text(source.as_bytes()).ok())
                 .map(|s| s.to_string());
@@ -662,7 +694,10 @@ fn resolve_call_targets(
             continue;
         }
 
-        let bare_name = edge.target_qualified.split('.').next()
+        let bare_name = edge
+            .target_qualified
+            .split('.')
+            .next()
             .unwrap_or(&edge.target_qualified)
             .to_string();
 
@@ -695,12 +730,29 @@ fn generate_tested_by_edges(edges: &mut Vec<GraphEdge>, _defined_names: &HashSet
         }
 
         // Skip calls to test framework functions (describe, it, expect, etc.)
-        let target_bare = edge.target_qualified.rsplit("::").next()
+        let target_bare = edge
+            .target_qualified
+            .rsplit("::")
+            .next()
             .unwrap_or(&edge.target_qualified);
-        if matches!(target_bare,
-            "describe" | "it" | "test" | "expect" | "beforeEach" | "afterEach"
-            | "beforeAll" | "afterAll" | "vi" | "jest" | "mock" | "fn"
-            | "toBe" | "toEqual" | "toHaveBeenCalled" | "toThrow"
+        if matches!(
+            target_bare,
+            "describe"
+                | "it"
+                | "test"
+                | "expect"
+                | "beforeEach"
+                | "afterEach"
+                | "beforeAll"
+                | "afterAll"
+                | "vi"
+                | "jest"
+                | "mock"
+                | "fn"
+                | "toBe"
+                | "toEqual"
+                | "toHaveBeenCalled"
+                | "toThrow"
         ) {
             continue;
         }
@@ -723,8 +775,8 @@ fn generate_tested_by_edges(edges: &mut Vec<GraphEdge>, _defined_names: &HashSet
             new_edges.push(GraphEdge {
                 id: 0,
                 kind: EdgeKind::TestedBy,
-                source_qualified: edge.target_qualified.clone(),  // production function
-                target_qualified: edge.source_qualified.clone(),  // test file/function
+                source_qualified: edge.target_qualified.clone(), // production function
+                target_qualified: edge.source_qualified.clone(), // test file/function
                 file_path: edge.file_path.clone(),
                 line: edge.line,
                 extra: None,
@@ -806,11 +858,23 @@ fn extract_params(node: &Node, source: &str) -> Option<String> {
 /// Extract the return type annotation if present.
 fn extract_return_type(node: &Node, source: &str) -> Option<String> {
     if let Some(rt_node) = node.child_by_field_name("return_type") {
-        return Some(rt_node.utf8_text(source.as_bytes()).ok()?.trim().to_string());
+        return Some(
+            rt_node
+                .utf8_text(source.as_bytes())
+                .ok()?
+                .trim()
+                .to_string(),
+        );
     }
     // Some languages use "type" field for return type
     if let Some(type_node) = node.child_by_field_name("type") {
-        return Some(type_node.utf8_text(source.as_bytes()).ok()?.trim().to_string());
+        return Some(
+            type_node
+                .utf8_text(source.as_bytes())
+                .ok()?
+                .trim()
+                .to_string(),
+        );
     }
     None
 }
@@ -820,7 +884,10 @@ fn extract_decorators(node: &Node, source: &str) -> Option<String> {
     let mut decorators = Vec::new();
     let mut sibling = node.prev_sibling();
     while let Some(sib) = sibling {
-        if sib.kind() == "decorator" || sib.kind() == "annotation" || sib.kind() == "marker_annotation" {
+        if sib.kind() == "decorator"
+            || sib.kind() == "annotation"
+            || sib.kind() == "marker_annotation"
+        {
             if let Ok(text) = sib.utf8_text(source.as_bytes()) {
                 decorators.push(text.trim().to_string());
             }
@@ -842,15 +909,30 @@ fn extract_decorators(node: &Node, source: &str) -> Option<String> {
 fn extract_superclass(node: &Node, source: &str, _lang: SupportedLanguage) -> Option<String> {
     // Look for "superclass" or "superclasses" field
     if let Some(super_node) = node.child_by_field_name("superclass") {
-        return Some(super_node.utf8_text(source.as_bytes()).ok()?.trim().to_string());
+        return Some(
+            super_node
+                .utf8_text(source.as_bytes())
+                .ok()?
+                .trim()
+                .to_string(),
+        );
     }
     if let Some(super_node) = node.child_by_field_name("superclasses") {
-        return Some(super_node.utf8_text(source.as_bytes()).ok()?.trim().to_string());
+        return Some(
+            super_node
+                .utf8_text(source.as_bytes())
+                .ok()?
+                .trim()
+                .to_string(),
+        );
     }
     // TypeScript/Java: look for "extends" clause
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
-        if child.kind() == "class_heritage" || child.kind() == "superclass" || child.kind() == "extends_clause" {
+        if child.kind() == "class_heritage"
+            || child.kind() == "superclass"
+            || child.kind() == "extends_clause"
+        {
             return Some(child.utf8_text(source.as_bytes()).ok()?.trim().to_string());
         }
     }
@@ -876,7 +958,10 @@ fn extract_import_module(node: &Node, source: &str, _lang: SupportedLanguage) ->
     // Fallback: look for string_literal children
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
-        if child.kind() == "string" || child.kind() == "string_literal" || child.kind() == "interpreted_string_literal" {
+        if child.kind() == "string"
+            || child.kind() == "string_literal"
+            || child.kind() == "interpreted_string_literal"
+        {
             let text = child.utf8_text(source.as_bytes()).ok()?;
             return Some(text.trim_matches(|c| c == '\'' || c == '"').to_string());
         }
@@ -895,7 +980,10 @@ fn extract_call_name(node: &Node, source: &str) -> Option<String> {
     }
     // Fallback: first child if it's an identifier
     if let Some(first) = node.child(0) {
-        if first.kind() == "identifier" || first.kind() == "member_expression" || first.kind() == "scoped_identifier" {
+        if first.kind() == "identifier"
+            || first.kind() == "member_expression"
+            || first.kind() == "scoped_identifier"
+        {
             return Some(first.utf8_text(source.as_bytes()).ok()?.to_string());
         }
     }
@@ -905,7 +993,9 @@ fn extract_call_name(node: &Node, source: &str) -> Option<String> {
 /// Classify what kind of graph node a "class-like" AST node should be.
 fn classify_class_node(kind_str: &str, _lang: SupportedLanguage) -> NodeKind {
     match kind_str {
-        "interface_declaration" | "trait_item" | "trait_definition" | "protocol_declaration" => NodeKind::Type,
+        "interface_declaration" | "trait_item" | "trait_definition" | "protocol_declaration" => {
+            NodeKind::Type
+        }
         "enum_item" | "enum_declaration" | "enum_specifier" => NodeKind::Enum,
         "type_alias_declaration" => NodeKind::Type,
         _ => NodeKind::Class,
@@ -954,11 +1044,23 @@ def create_user(name):
 
         // Should have: File, User class, __init__, greet, create_user
         let names: Vec<&str> = result.nodes.iter().map(|n| n.name.as_str()).collect();
-        assert!(names.contains(&"User"), "Missing User class. Found: {:?}", names);
-        assert!(names.contains(&"create_user"), "Missing create_user. Found: {:?}", names);
+        assert!(
+            names.contains(&"User"),
+            "Missing User class. Found: {:?}",
+            names
+        );
+        assert!(
+            names.contains(&"create_user"),
+            "Missing create_user. Found: {:?}",
+            names
+        );
 
         // Should have Contains edges
-        let contains_edges: Vec<_> = result.edges.iter().filter(|e| e.kind == EdgeKind::Contains).collect();
+        let contains_edges: Vec<_> = result
+            .edges
+            .iter()
+            .filter(|e| e.kind == EdgeKind::Contains)
+            .collect();
         assert!(!contains_edges.is_empty(), "Expected Contains edges");
     }
 
@@ -972,8 +1074,20 @@ import os
         let tree = parse_source(SupportedLanguage::Python, source).unwrap();
         let result = extract_file("src/main.py", &tree, source, SupportedLanguage::Python);
 
-        let import_edges: Vec<_> = result.edges.iter().filter(|e| e.kind == EdgeKind::ImportsFrom).collect();
-        assert!(!import_edges.is_empty(), "Expected import edges. All edges: {:?}", result.edges.iter().map(|e| (&e.kind, &e.target_qualified)).collect::<Vec<_>>());
+        let import_edges: Vec<_> = result
+            .edges
+            .iter()
+            .filter(|e| e.kind == EdgeKind::ImportsFrom)
+            .collect();
+        assert!(
+            !import_edges.is_empty(),
+            "Expected import edges. All edges: {:?}",
+            result
+                .edges
+                .iter()
+                .map(|e| (&e.kind, &e.target_qualified))
+                .collect::<Vec<_>>()
+        );
     }
 
     #[cfg(feature = "lang-typescript")]
@@ -998,8 +1112,16 @@ function createUser(name: string): User {
         let result = extract_file("src/user.ts", &tree, source, SupportedLanguage::TypeScript);
 
         let names: Vec<&str> = result.nodes.iter().map(|n| n.name.as_str()).collect();
-        assert!(names.contains(&"User"), "Missing User interface. Found: {:?}", names);
-        assert!(names.contains(&"createUser"), "Missing createUser function. Found: {:?}", names);
+        assert!(
+            names.contains(&"User"),
+            "Missing User interface. Found: {:?}",
+            names
+        );
+        assert!(
+            names.contains(&"createUser"),
+            "Missing createUser function. Found: {:?}",
+            names
+        );
     }
 
     #[cfg(feature = "lang-python")]
@@ -1015,8 +1137,15 @@ class Dog(Animal):
         let tree = parse_source(SupportedLanguage::Python, source).unwrap();
         let result = extract_file("src/animals.py", &tree, source, SupportedLanguage::Python);
 
-        let inherits_edges: Vec<_> = result.edges.iter().filter(|e| e.kind == EdgeKind::Inherits).collect();
-        assert!(!inherits_edges.is_empty(), "Expected Inherits edge for Dog -> Animal");
+        let inherits_edges: Vec<_> = result
+            .edges
+            .iter()
+            .filter(|e| e.kind == EdgeKind::Inherits)
+            .collect();
+        assert!(
+            !inherits_edges.is_empty(),
+            "Expected Inherits edge for Dog -> Animal"
+        );
     }
 
     #[test]
@@ -1051,13 +1180,14 @@ class Dog(Animal):
     #[test]
     fn signature_generation() {
         assert_eq!(
-            make_signature("verify", &Some("token: string".to_string()), &Some("boolean".to_string())),
+            make_signature(
+                "verify",
+                &Some("token: string".to_string()),
+                &Some("boolean".to_string())
+            ),
             "verify(token: string) -> boolean"
         );
-        assert_eq!(
-            make_signature("greet", &None, &None),
-            "greet()"
-        );
+        assert_eq!(make_signature("greet", &None, &None), "greet()");
     }
 
     #[test]

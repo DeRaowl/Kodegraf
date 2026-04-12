@@ -11,12 +11,7 @@ impl Check for ModelFieldCheck {
         CheckType::ModelField
     }
 
-    fn check(
-        &self,
-        _file_path: &str,
-        _source: &str,
-        _store: &GraphStore,
-    ) -> Vec<CheckResult> {
+    fn check(&self, _file_path: &str, _source: &str, _store: &GraphStore) -> Vec<CheckResult> {
         // Schema-aware check — requires framework-specific extractors (R4).
         // Graceful no-op until Rails/TypeScript ORM extraction is implemented.
         Vec::new()

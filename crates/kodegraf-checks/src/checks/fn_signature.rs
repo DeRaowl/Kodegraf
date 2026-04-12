@@ -10,12 +10,7 @@ impl Check for FnSignatureCheck {
         CheckType::FnSignature
     }
 
-    fn check(
-        &self,
-        file_path: &str,
-        source: &str,
-        store: &GraphStore,
-    ) -> Vec<CheckResult> {
+    fn check(&self, file_path: &str, source: &str, store: &GraphStore) -> Vec<CheckResult> {
         let mut results = Vec::new();
 
         // Build import map for scoping: which file does each imported name come from?
@@ -30,32 +25,50 @@ impl Check for FnSignatureCheck {
                 // Scope to the file the function was imported from (if we know it)
                 let func = if let Some(import_file) = import_sources.get(&fn_name) {
                     // Prefer the definition from the imported file
-                    search.iter().find(|n| {
-                        n.name == fn_name
-                            && matches!(n.kind,
-                                kodegraf_core::models::NodeKind::Function
-                                | kodegraf_core::models::NodeKind::Constant)
-                            && n.file_path.contains(import_file)
-                    }).or_else(|| search.iter().find(|n| {
-                        n.name == fn_name
-                            && matches!(n.kind,
-                                kodegraf_core::models::NodeKind::Function
-                                | kodegraf_core::models::NodeKind::Constant)
-                    }))
+                    search
+                        .iter()
+                        .find(|n| {
+                            n.name == fn_name
+                                && matches!(
+                                    n.kind,
+                                    kodegraf_core::models::NodeKind::Function
+                                        | kodegraf_core::models::NodeKind::Constant
+                                )
+                                && n.file_path.contains(import_file)
+                        })
+                        .or_else(|| {
+                            search.iter().find(|n| {
+                                n.name == fn_name
+                                    && matches!(
+                                        n.kind,
+                                        kodegraf_core::models::NodeKind::Function
+                                            | kodegraf_core::models::NodeKind::Constant
+                                    )
+                            })
+                        })
                 } else {
                     // No import context — prefer same-file, then any match
-                    search.iter().find(|n| {
-                        n.name == fn_name
-                            && matches!(n.kind,
-                                kodegraf_core::models::NodeKind::Function
-                                | kodegraf_core::models::NodeKind::Constant)
-                            && n.file_path == file_path
-                    }).or_else(|| search.iter().find(|n| {
-                        n.name == fn_name
-                            && matches!(n.kind,
-                                kodegraf_core::models::NodeKind::Function
-                                | kodegraf_core::models::NodeKind::Constant)
-                    }))
+                    search
+                        .iter()
+                        .find(|n| {
+                            n.name == fn_name
+                                && matches!(
+                                    n.kind,
+                                    kodegraf_core::models::NodeKind::Function
+                                        | kodegraf_core::models::NodeKind::Constant
+                                )
+                                && n.file_path == file_path
+                        })
+                        .or_else(|| {
+                            search.iter().find(|n| {
+                                n.name == fn_name
+                                    && matches!(
+                                        n.kind,
+                                        kodegraf_core::models::NodeKind::Function
+                                            | kodegraf_core::models::NodeKind::Constant
+                                    )
+                            })
+                        })
                 };
 
                 if let Some(func) = func {
@@ -72,7 +85,10 @@ impl Check for FnSignatureCheck {
                                     fn_name, expected, arg_count
                                 ),
                                 wrote_value: Some(format!("{} args", arg_count)),
-                                suggested_value: Some(format!("{} args ({})", expected, params_str)),
+                                suggested_value: Some(format!(
+                                    "{} args ({})",
+                                    expected, params_str
+                                )),
                                 confidence: 0.8,
                             });
                         }
@@ -200,7 +216,14 @@ fn build_import_source_map(source: &str) -> std::collections::HashMap<String, St
                 let module = parts[0].strip_prefix("from ").unwrap_or("").trim();
                 let names: Vec<String> = parts[1]
                     .split(',')
-                    .map(|s| s.trim().split(" as ").last().unwrap_or("").trim().to_string())
+                    .map(|s| {
+                        s.trim()
+                            .split(" as ")
+                            .last()
+                            .unwrap_or("")
+                            .trim()
+                            .to_string()
+                    })
                     .filter(|s| !s.is_empty())
                     .collect();
                 for name in names {
@@ -253,7 +276,11 @@ mod tests {
     fn extract_calls_nested() {
         let calls = extract_calls_with_args("outer(inner(x), y)");
         // Should detect both outer(2 args) and inner(1 arg)
-        assert!(calls.iter().any(|(name, count)| name == "outer" && *count == 2));
-        assert!(calls.iter().any(|(name, count)| name == "inner" && *count == 1));
+        assert!(calls
+            .iter()
+            .any(|(name, count)| name == "outer" && *count == 2));
+        assert!(calls
+            .iter()
+            .any(|(name, count)| name == "inner" && *count == 1));
     }
 }

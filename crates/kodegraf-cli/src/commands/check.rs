@@ -19,15 +19,10 @@ pub fn run(file: &str) -> Result<()> {
     let config = Config::load(&config_path)?;
     let store = GraphStore::open(&db_path)?;
 
-    let source = std::fs::read_to_string(&file_path)
-        .with_context(|| format!("Failed to read {}", file))?;
+    let source =
+        std::fs::read_to_string(&file_path).with_context(|| format!("Failed to read {}", file))?;
 
-    let results = kodegraf_checks::run_all_checks(
-        file,
-        &source,
-        &store,
-        &config.checks.severities,
-    );
+    let results = kodegraf_checks::run_all_checks(file, &source, &store, &config.checks.severities);
 
     let output = kodegraf_checks::format_results(&results);
     println!("{}", output);

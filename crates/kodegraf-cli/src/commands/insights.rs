@@ -1,9 +1,9 @@
 use anyhow::Result;
 use kodegraf_core::config::Config;
 use kodegraf_core::graph::GraphStore;
+use kodegraf_core::signals::analyzer::detect_patterns;
 use kodegraf_core::signals::models::{InsightsSummary, TrendComparison};
 use kodegraf_core::signals::store::SignalStore;
-use kodegraf_core::signals::analyzer::detect_patterns;
 
 pub fn run(json: bool) -> Result<()> {
     let repo_root = kodegraf_core::config::find_repo_root()?;
@@ -69,8 +69,10 @@ pub fn run(json: bool) -> Result<()> {
     println!("Kodegraf Insights");
     println!("=================");
     println!();
-    println!("Sessions: {}    Signals: {}    Errors: {}    Warnings: {}",
-        sessions, total, errors, warnings);
+    println!(
+        "Sessions: {}    Signals: {}    Errors: {}    Warnings: {}",
+        sessions, total, errors, warnings
+    );
     println!("Self-correction rate: {:.0}%", self_correction_rate * 100.0);
     println!();
 
@@ -80,8 +82,10 @@ pub fn run(json: bool) -> Result<()> {
         "worsening" => "^ (worsening)",
         _ => "= (stable)",
     };
-    println!("Trend (7d): {} errors (prev: {}) {}",
-        current_errors, previous_errors, trend_icon);
+    println!(
+        "Trend (7d): {} errors (prev: {}) {}",
+        current_errors, previous_errors, trend_icon
+    );
     println!();
 
     // Breakdown

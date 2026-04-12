@@ -190,8 +190,17 @@ impl ImportResolver {
         }
 
         // Try from common Ruby paths
-        for prefix in &["lib", "app", "app/models", "app/controllers", "app/services"] {
-            let candidate = self.repo_root.join(prefix).join(format!("{}.rb", import_path));
+        for prefix in &[
+            "lib",
+            "app",
+            "app/models",
+            "app/controllers",
+            "app/services",
+        ] {
+            let candidate = self
+                .repo_root
+                .join(prefix)
+                .join(format!("{}.rb", import_path));
             if candidate.is_file() {
                 return to_repo_relative(&self.repo_root, &candidate);
             }
@@ -247,7 +256,11 @@ impl ImportResolver {
 /// Pattern: "@/*" + import "@/utils" → suffix "utils"
 fn match_tsconfig_pattern(pattern: &str, import_str: &str) -> Option<String> {
     if !pattern.contains('*') {
-        return if import_str == pattern { Some(String::new()) } else { None };
+        return if import_str == pattern {
+            Some(String::new())
+        } else {
+            None
+        };
     }
 
     let (prefix, suffix_pat) = pattern.split_once('*')?;
@@ -321,9 +334,8 @@ fn load_tsconfig_paths(repo_root: &Path) -> (HashMap<String, Vec<String>>, Optio
                     let parent_path = tsconfig_dir.join(extends);
                     // Only go one level deep to avoid cycles
                     if parent_path.exists() {
-                        let (parent_aliases, parent_base) = load_tsconfig_paths(
-                            parent_path.parent().unwrap_or(repo_root)
-                        );
+                        let (parent_aliases, parent_base) =
+                            load_tsconfig_paths(parent_path.parent().unwrap_or(repo_root));
                         // Child overrides parent
                         for (k, v) in parent_aliases {
                             aliases.entry(k).or_insert(v);
@@ -386,7 +398,9 @@ fn strip_jsonc_comments(input: &str) -> String {
                         // Line comment — skip to end of line
                         chars.next();
                         while let Some(&c) = chars.peek() {
-                            if c == '\n' { break; }
+                            if c == '\n' {
+                                break;
+                            }
                             chars.next();
                         }
                     } else if next == '*' {
@@ -480,8 +494,11 @@ mod tests {
         let result = resolver.resolve("./utils", "src/App.tsx", "typescript");
         assert!(result.is_some(), "Should resolve ./utils");
         let resolved = result.unwrap();
-        assert!(resolved == "src/utils.ts" || resolved == "src/utils/index.ts",
-            "Resolved to: {}", resolved);
+        assert!(
+            resolved == "src/utils.ts" || resolved == "src/utils/index.ts",
+            "Resolved to: {}",
+            resolved
+        );
     }
 
     #[test]
@@ -499,8 +516,14 @@ mod tests {
         let mut resolver = ImportResolver::new(dir.path());
 
         assert_eq!(resolver.resolve("react", "src/App.tsx", "typescript"), None);
-        assert_eq!(resolver.resolve("@reduxjs/toolkit", "src/App.tsx", "typescript"), None);
-        assert_eq!(resolver.resolve("lodash", "src/App.tsx", "typescript"), None);
+        assert_eq!(
+            resolver.resolve("@reduxjs/toolkit", "src/App.tsx", "typescript"),
+            None
+        );
+        assert_eq!(
+            resolver.resolve("lodash", "src/App.tsx", "typescript"),
+            None
+        );
     }
 
     #[test]

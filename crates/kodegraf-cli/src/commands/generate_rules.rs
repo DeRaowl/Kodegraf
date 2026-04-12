@@ -41,7 +41,11 @@ pub fn run() -> Result<()> {
         signal_store.upsert_rule(rule)?;
     }
 
-    println!("Generated {} rule(s) from {} pattern(s).", rules.len(), patterns.len());
+    println!(
+        "Generated {} rule(s) from {} pattern(s).",
+        rules.len(),
+        patterns.len()
+    );
     println!();
     for rule in &rules {
         println!("  {}", rule.rule_text);

@@ -42,7 +42,11 @@ pub fn handle_dependents_inner(target_raw: &str, store: &GraphStore) -> String {
         return format!("Nothing depends on {}.", target_raw);
     }
 
-    let mut output = format!("Dependents of {} ({} files):\n", target_raw, dependents.len());
+    let mut output = format!(
+        "Dependents of {} ({} files):\n",
+        target_raw,
+        dependents.len()
+    );
     for edge in &dependents {
         output.push_str(&format!("  <- {}\n", edge.source_qualified));
     }
@@ -61,7 +65,9 @@ pub fn handle_impact_inner(files: &[String], max_depth: usize, store: &GraphStor
 
     let mut output = format!(
         "Blast radius: {} changed nodes, {} impacted nodes, {} impacted files\n",
-        result.changed_nodes.len(), result.total_impacted, result.impacted_files.len()
+        result.changed_nodes.len(),
+        result.total_impacted,
+        result.impacted_files.len()
     );
 
     if !result.impacted_files.is_empty() {
@@ -83,13 +89,17 @@ pub fn handle_exports_inner(file: &str, store: &GraphStore) -> String {
         Err(e) => return format!("Error: {}", e),
     };
 
-    let exports: Vec<(String, String, Option<String>)> = match stmt
-        .query_map(rusqlite::params![file], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, Option<String>>(2)?))
+    let exports: Vec<(String, String, Option<String>)> =
+        match stmt.query_map(rusqlite::params![file], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, Option<String>>(2)?,
+            ))
         }) {
-        Ok(rows) => rows.filter_map(|r| r.ok()).collect(),
-        Err(e) => return format!("Error: {}", e),
-    };
+            Ok(rows) => rows.filter_map(|r| r.ok()).collect(),
+            Err(e) => return format!("Error: {}", e),
+        };
 
     if exports.is_empty() {
         return format!("No exports found in {}.", file);
@@ -108,13 +118,16 @@ pub fn handle_exports_inner(file: &str, store: &GraphStore) -> String {
 
 pub fn handle_enum_values_inner(enum_name: &str, store: &GraphStore) -> String {
     let search = store.search_nodes(enum_name, 5).unwrap_or_default();
-    let enum_node = search.iter().find(|n| n.name == enum_name && n.kind == NodeKind::Enum);
+    let enum_node = search
+        .iter()
+        .find(|n| n.name == enum_name && n.kind == NodeKind::Enum);
 
     match enum_node {
         Some(node) => {
-            let mut stmt = match store.connection().prepare(
-                "SELECT name FROM nodes WHERE qualified_name LIKE ?1 || '.%'",
-            ) {
+            let mut stmt = match store
+                .connection()
+                .prepare("SELECT name FROM nodes WHERE qualified_name LIKE ?1 || '.%'")
+            {
                 Ok(s) => s,
                 Err(e) => return format!("Error: {}", e),
             };
@@ -124,9 +137,18 @@ pub fn handle_enum_values_inner(enum_name: &str, store: &GraphStore) -> String {
                 .unwrap_or_default();
 
             if members.is_empty() {
-                format!("Enum '{}' found at {} but no members extracted.", enum_name, node.file_path)
+                format!(
+                    "Enum '{}' found at {} but no members extracted.",
+                    enum_name, node.file_path
+                )
             } else {
-                format!("Enum '{}' ({}):\n  Values: {}\n  File: {}", enum_name, members.len(), members.join(", "), node.file_path)
+                format!(
+                    "Enum '{}' ({}):\n  Values: {}\n  File: {}",
+                    enum_name,
+                    members.len(),
+                    members.join(", "),
+                    node.file_path
+                )
             }
         }
         None => format!("Enum '{}' not found in the graph.", enum_name),
@@ -141,7 +163,8 @@ pub fn handle_insights_inner(store: &GraphStore) -> String {
     };
 
     if total == 0 {
-        return "No signals collected yet. Use DiffGuard hooks to start collecting data.".to_string();
+        return "No signals collected yet. Use DiffGuard hooks to start collecting data."
+            .to_string();
     }
 
     let self_correction_rate = signal_store.get_self_correction_rate().unwrap_or(0.0);
@@ -150,12 +173,18 @@ pub fn handle_insights_inner(store: &GraphStore) -> String {
 
     let mut output = format!(
         "Sessions: {} | Signals: {} | Errors: {} | Warnings: {} | Self-correction: {:.0}%\n",
-        sessions, total, errors, warnings, self_correction_rate * 100.0,
+        sessions,
+        total,
+        errors,
+        warnings,
+        self_correction_rate * 100.0,
     );
 
     if !breakdown.is_empty() {
         output.push_str("Top failure types: ");
-        let top: Vec<String> = breakdown.iter().take(5)
+        let top: Vec<String> = breakdown
+            .iter()
+            .take(5)
             .map(|ct| format!("{}({})", ct.check_type, ct.count))
             .collect();
         output.push_str(&top.join(", "));
@@ -171,29 +200,37 @@ pub fn handle_insights_inner(store: &GraphStore) -> String {
 
 /// Ultra-compact context (~100 tokens). Entry point for all tasks.
 /// Uses fast approximate counts instead of COUNT(*) which scans entire table.
-pub fn handle_minimal_context(store: &GraphStore, _repo_root: &std::path::Path, task: Option<&str>) -> String {
+pub fn handle_minimal_context(
+    store: &GraphStore,
+    _repo_root: &std::path::Path,
+    task: Option<&str>,
+) -> String {
     let conn = store.connection();
 
     // Fast count via sqlite_stat1 or MAX(rowid) — avoids full table scan
-    let node_count: i64 = conn.query_row(
-        "SELECT MAX(id) FROM nodes", [], |r| r.get(0)
-    ).unwrap_or(0);
-    let edge_count: i64 = conn.query_row(
-        "SELECT MAX(id) FROM edges", [], |r| r.get(0)
-    ).unwrap_or(0);
+    let node_count: i64 = conn
+        .query_row("SELECT MAX(id) FROM nodes", [], |r| r.get(0))
+        .unwrap_or(0);
+    let edge_count: i64 = conn
+        .query_row("SELECT MAX(id) FROM edges", [], |r| r.get(0))
+        .unwrap_or(0);
 
     let mut out = format!("Graph: ~{} nodes, ~{} edges\n", node_count, edge_count);
 
     // Suggest next tools based on task
     let suggestions = match task.unwrap_or("") {
-        t if t.contains("review") || t.contains("PR") || t.contains("diff") =>
-            "Next: kodegraf_changes → kodegraf_impact → kodegraf_check",
-        t if t.contains("debug") || t.contains("bug") || t.contains("fix") =>
-            "Next: kodegraf_find → kodegraf_query(callers_of) → kodegraf_deps",
-        t if t.contains("refactor") || t.contains("rename") =>
-            "Next: kodegraf_query(callers_of) → kodegraf_impact → kodegraf_dead_code",
-        t if t.contains("architecture") || t.contains("understand") =>
-            "Next: kodegraf_search → kodegraf_deps → kodegraf_large",
+        t if t.contains("review") || t.contains("PR") || t.contains("diff") => {
+            "Next: kodegraf_changes → kodegraf_impact → kodegraf_check"
+        }
+        t if t.contains("debug") || t.contains("bug") || t.contains("fix") => {
+            "Next: kodegraf_find → kodegraf_query(callers_of) → kodegraf_deps"
+        }
+        t if t.contains("refactor") || t.contains("rename") => {
+            "Next: kodegraf_query(callers_of) → kodegraf_impact → kodegraf_dead_code"
+        }
+        t if t.contains("architecture") || t.contains("understand") => {
+            "Next: kodegraf_search → kodegraf_deps → kodegraf_large"
+        }
         _ => "Next: kodegraf_find or kodegraf_search",
     };
     out.push_str(suggestions);
@@ -278,7 +315,11 @@ pub fn handle_query_graph(pattern: &str, target: &str, store: &GraphStore) -> St
 }
 
 /// Risk-scored change analysis.
-pub fn handle_detect_changes(store: &GraphStore, repo_root: &std::path::Path, base: Option<&str>) -> String {
+pub fn handle_detect_changes(
+    store: &GraphStore,
+    repo_root: &std::path::Path,
+    base: Option<&str>,
+) -> String {
     let base_ref = base.unwrap_or("HEAD~1");
     let changed = match kodegraf_core::build::get_changed_files(repo_root, base_ref) {
         Ok(f) => f,
@@ -328,11 +369,20 @@ pub fn handle_detect_changes(store: &GraphStore, repo_root: &std::path::Path, ba
     }
 
     // Risk score: higher if many functions affected, test gaps exist
-    let risk = if test_gaps.len() > 5 { "HIGH" }
-        else if test_gaps.len() > 2 { "MEDIUM" }
-        else { "LOW" };
+    let risk = if test_gaps.len() > 5 {
+        "HIGH"
+    } else if test_gaps.len() > 2 {
+        "MEDIUM"
+    } else {
+        "LOW"
+    };
 
-    out.push_str(&format!("\nRisk: {} | {} functions affected | {} untested\n", risk, affected_functions.len(), test_gaps.len()));
+    out.push_str(&format!(
+        "\nRisk: {} | {} functions affected | {} untested\n",
+        risk,
+        affected_functions.len(),
+        test_gaps.len()
+    ));
 
     if !test_gaps.is_empty() {
         out.push_str("\nTest gaps (changed but untested):\n");
@@ -345,7 +395,12 @@ pub fn handle_detect_changes(store: &GraphStore, repo_root: &std::path::Path, ba
 }
 
 /// Find large functions/classes exceeding a line threshold.
-pub fn handle_find_large(store: &GraphStore, min_lines: Option<i64>, kind: Option<&str>, file_pattern: Option<&str>) -> String {
+pub fn handle_find_large(
+    store: &GraphStore,
+    min_lines: Option<i64>,
+    kind: Option<&str>,
+    file_pattern: Option<&str>,
+) -> String {
     let threshold = min_lines.unwrap_or(50);
     let conn = store.connection();
 
@@ -369,7 +424,15 @@ pub fn handle_find_large(store: &GraphStore, min_lines: Option<i64>, kind: Optio
 
     let results: Vec<(String, String, String, String, i64, i64, i64)> = stmt
         .query_map(rusqlite::params![threshold], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?))
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+                row.get(5)?,
+                row.get(6)?,
+            ))
         })
         .map(|rows| rows.filter_map(|r| r.ok()).collect())
         .unwrap_or_default();
@@ -380,7 +443,10 @@ pub fn handle_find_large(store: &GraphStore, min_lines: Option<i64>, kind: Optio
 
     let mut out = format!("Large code ({} over {} lines):\n", results.len(), threshold);
     for (name, _qn, kind, file, start, end, size) in &results {
-        out.push_str(&format!("  {} {} ({} lines) [{}:{}-{}]\n", kind, name, size, file, start, end));
+        out.push_str(&format!(
+            "  {} {} ({} lines) [{}:{}-{}]\n",
+            kind, name, size, file, start, end
+        ));
     }
     out
 }
@@ -415,7 +481,13 @@ pub fn handle_dead_code(store: &GraphStore, kind_filter: Option<&str>) -> String
 
     let results: Vec<(String, String, String, String, i64)> = stmt
         .query_map([], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+            ))
         })
         .map(|rows| rows.filter_map(|r| r.ok()).collect())
         .unwrap_or_default();
@@ -428,7 +500,9 @@ pub fn handle_dead_code(store: &GraphStore, kind_filter: Option<&str>) -> String
     for (name, _qn, kind, file, line) in &results {
         out.push_str(&format!("  {} {} [{}:{}]\n", kind, name, file, line));
     }
-    out.push_str("\nNote: Entry points (main, handlers, tests) may appear here. Review before removing.");
+    out.push_str(
+        "\nNote: Entry points (main, handlers, tests) may appear here. Review before removing.",
+    );
     out
 }
 
@@ -436,14 +510,20 @@ pub fn handle_dead_code(store: &GraphStore, kind_filter: Option<&str>) -> String
 pub fn handle_list_flows(store: &GraphStore, sort_by: Option<&str>, limit: Option<u32>) -> String {
     // Detect flows on-demand if not already stored
     let conn = store.connection();
-    let has_flows: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='flows')",
-        [], |row| row.get(0),
-    ).unwrap_or(false);
+    let has_flows: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='flows')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap_or(false);
 
     let flow_count: i64 = if has_flows {
-        conn.query_row("SELECT COUNT(*) FROM flows", [], |row| row.get(0)).unwrap_or(0)
-    } else { 0 };
+        conn.query_row("SELECT COUNT(*) FROM flows", [], |row| row.get(0))
+            .unwrap_or(0)
+    } else {
+        0
+    };
 
     if flow_count == 0 {
         return "No flows detected yet. Run `kodegraf build` to detect execution flows.\nFlow detection runs automatically during build.".to_string();
@@ -469,7 +549,14 @@ pub fn handle_list_flows(store: &GraphStore, sort_by: Option<&str>, limit: Optio
 
     let flows: Vec<(String, String, i64, i64, i64, f64)> = stmt
         .query_map(rusqlite::params![max], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?))
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+                row.get(5)?,
+            ))
         })
         .map(|rows| rows.filter_map(|r| r.ok()).collect())
         .unwrap_or_default();
@@ -480,7 +567,13 @@ pub fn handle_list_flows(store: &GraphStore, sort_by: Option<&str>, limit: Optio
 
     let mut out = format!("Execution flows ({}):\n", flows.len());
     for (name, file, depth, nodes, files, crit) in &flows {
-        let risk = if *crit > 0.6 { "HIGH" } else if *crit > 0.3 { "MED" } else { "LOW" };
+        let risk = if *crit > 0.6 {
+            "HIGH"
+        } else if *crit > 0.3 {
+            "MED"
+        } else {
+            "LOW"
+        };
         out.push_str(&format!(
             "  [{}] {} — depth:{} nodes:{} files:{} ({})\n",
             risk, name, depth, nodes, files, file
@@ -490,7 +583,11 @@ pub fn handle_list_flows(store: &GraphStore, sort_by: Option<&str>, limit: Optio
 }
 
 /// Find flows affected by changed files.
-pub fn handle_affected_flows(store: &GraphStore, repo_root: &std::path::Path, base: Option<&str>) -> String {
+pub fn handle_affected_flows(
+    store: &GraphStore,
+    repo_root: &std::path::Path,
+    base: Option<&str>,
+) -> String {
     let base_ref = base.unwrap_or("HEAD~1");
     let changed = match kodegraf_core::build::get_changed_files(repo_root, base_ref) {
         Ok(f) => f,
@@ -507,12 +604,25 @@ pub fn handle_affected_flows(store: &GraphStore, repo_root: &std::path::Path, ba
     };
 
     if affected.is_empty() {
-        return format!("{} files changed but no tracked flows are affected.", changed.len());
+        return format!(
+            "{} files changed but no tracked flows are affected.",
+            changed.len()
+        );
     }
 
-    let mut out = format!("{} flow(s) affected by {} changed files:\n", affected.len(), changed.len());
+    let mut out = format!(
+        "{} flow(s) affected by {} changed files:\n",
+        affected.len(),
+        changed.len()
+    );
     for f in &affected {
-        let risk = if f.criticality > 0.6 { "HIGH" } else if f.criticality > 0.3 { "MED" } else { "LOW" };
+        let risk = if f.criticality > 0.6 {
+            "HIGH"
+        } else if f.criticality > 0.3 {
+            "MED"
+        } else {
+            "LOW"
+        };
         out.push_str(&format!(
             "  [{}] {} — depth:{} nodes:{} ({})\n",
             risk, f.name, f.depth, f.node_count, f.entry_file

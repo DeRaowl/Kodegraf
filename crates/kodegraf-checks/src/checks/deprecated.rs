@@ -10,12 +10,7 @@ impl Check for DeprecatedCheck {
         CheckType::Deprecated
     }
 
-    fn check(
-        &self,
-        file_path: &str,
-        source: &str,
-        store: &GraphStore,
-    ) -> Vec<CheckResult> {
+    fn check(&self, file_path: &str, source: &str, store: &GraphStore) -> Vec<CheckResult> {
         let mut results = Vec::new();
 
         // Check each referenced symbol for deprecation markers
@@ -39,10 +34,7 @@ impl Check for DeprecatedCheck {
                                     severity: Severity::Warning,
                                     file_path: file_path.to_string(),
                                     line: Some(line_num as i64 + 1),
-                                    message: format!(
-                                        "'{}' is marked as deprecated",
-                                        ident
-                                    ),
+                                    message: format!("'{}' is marked as deprecated", ident),
                                     wrote_value: Some(ident.clone()),
                                     suggested_value: None,
                                     confidence: 0.7,
@@ -66,7 +58,10 @@ fn extract_identifiers(line: &str) -> Vec<String> {
         if ch.is_alphanumeric() || ch == '_' {
             current.push(ch);
         } else {
-            if !current.is_empty() && current.chars().next().unwrap().is_alphabetic() && current.len() > 2 {
+            if !current.is_empty()
+                && current.chars().next().unwrap().is_alphabetic()
+                && current.len() > 2
+            {
                 identifiers.push(current.clone());
             }
             current.clear();

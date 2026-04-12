@@ -128,7 +128,9 @@ fn main() -> anyhow::Result<()> {
             // The MCP server is the kodegraf-mcp binary. When invoked via CLI,
             // we exec the MCP binary. In practice, AI platforms call kodegraf-mcp directly.
             eprintln!("Starting MCP server over stdio...");
-            eprintln!("(Press Ctrl+C to stop, or configure your AI tool to call `kodegraf-mcp` directly)");
+            eprintln!(
+                "(Press Ctrl+C to stop, or configure your AI tool to call `kodegraf-mcp` directly)"
+            );
             let status = std::process::Command::new("kodegraf-mcp")
                 .stdin(std::process::Stdio::inherit())
                 .stdout(std::process::Stdio::inherit())
@@ -137,7 +139,10 @@ fn main() -> anyhow::Result<()> {
             match status {
                 Ok(s) if s.success() => Ok(()),
                 Ok(s) => anyhow::bail!("MCP server exited with status: {}", s),
-                Err(e) => anyhow::bail!("Failed to start MCP server: {}. Is kodegraf-mcp in your PATH?", e),
+                Err(e) => anyhow::bail!(
+                    "Failed to start MCP server: {}. Is kodegraf-mcp in your PATH?",
+                    e
+                ),
             }
         }
         Commands::SessionGreeting => commands::session_greeting::run(),
