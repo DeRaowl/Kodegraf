@@ -106,21 +106,17 @@ TypeScript, JavaScript, Python, Go, Rust, Java, Ruby, C, C++, C#, Scala.
 
 ```mermaid
 flowchart LR
-    A[📁 Codebase] --> B[🔨 Build]
-    B --> C[🧠 Graph]
-    C --> D[🔌 MCP Server]
-    D --> E[🤖 AI Assistant]
-    E -->|edits code| F[✅ DiffGuard]
-    F -->|validates| C
-    E -->|auto-update| C
+    A[Codebase] --> B[Build] --> C[Graph] --> D[MCP Server] --> E[AI Assistant] --> F[DiffGuard]
 
-    style A fill:#e8e8e8,color:#000
-    style B fill:#4dabf7,color:#fff
-    style C fill:#51cf66,color:#fff
-    style D fill:#845ef7,color:#fff
-    style E fill:#ff922b,color:#fff
-    style F fill:#ffd43b,color:#000
+    style A fill:#e8e8e8,color:#000,stroke:#999
+    style B fill:#4dabf7,color:#fff,stroke:#339af0
+    style C fill:#51cf66,color:#fff,stroke:#40c057
+    style D fill:#845ef7,color:#fff,stroke:#7048e8
+    style E fill:#ff922b,color:#fff,stroke:#f76707
+    style F fill:#ffd43b,color:#000,stroke:#fab005
 ```
+
+> **Codebase** → parsed with tree-sitter → **Graph** (SQLite, 390K nodes) → served via **MCP** (17 tools, 23ms) → used by **AI Assistant** → validated by **DiffGuard** (12 checks) → graph auto-updates on every edit
 
 ## How It Integrates
 
