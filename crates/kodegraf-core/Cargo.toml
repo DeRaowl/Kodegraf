@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-description = "Kodegraf core — graph store, tree-sitter parser, signals, config"
+description = "Knowledge graph engine for codebases — tree-sitter parsing, SQLite graph store, FTS5 search, flow detection"
 readme = "../../README.md"
 
 [features]

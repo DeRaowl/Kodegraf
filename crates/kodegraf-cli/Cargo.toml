@@ -7,7 +7,7 @@ repository.workspace = true
 homepage.workspace = true
 keywords.workspace = true
 categories.workspace = true
-description = "Structural code intelligence for AI coding assistants — CLI"
+description = "CLI for Kodegraf — build knowledge graphs, validate code, analyze dependencies"
 readme = "../../README.md"
 
 [[bin]]

@@ -1,103 +1,53 @@
 # Architecture
 
-## Overview
-
-Kodegraf is a Rust workspace with 4 crates that build into 2 binaries:
-
-```
-kodegraf (CLI)         kodegraf-mcp (MCP server)
-    │                       │
-    ├── kodegraf-core ──────┤
-    │                       │
-    └── kodegraf-checks ────┘
-```
+Kodegraf is a Rust workspace that produces two binaries: `kodegraf` (CLI) and `kodegraf-mcp` (MCP server). Both read from a shared SQLite database at `.kodegraf/graph.db`.
 
 ## Crates
 
-### kodegraf-core
+**kodegraf-core** — The engine. Parses source code with tree-sitter (11 languages), stores structural data in SQLite (nodes, edges, FTS5 index), detects execution flows, and manages the self-improving signal loop. Everything else depends on this.
 
-The core library. Contains:
+**kodegraf-checks** — DiffGuard. Takes a source file and validates it against the graph: do the imports resolve? Do the function calls match real signatures? Are the enum values valid? Twelve check types with fuzzy "Did you mean?" suggestions.
 
-- **graph.rs** — SQLite-backed graph store with WAL mode, FTS5 full-text search (porter stemmer), BFS impact analysis via recursive CTE
-- **parser/** — Tree-sitter multi-language AST parser. Extracts functions, classes, types, enums, imports, exports, calls, inheritance
-- **build.rs** — Full and incremental build pipeline. Uses `git ls-files` for fast file discovery, batched transactions
-- **walker.rs** — File discovery via `git ls-files` (primary) or `ignore` crate (fallback)
-- **config.rs** — TOML configuration with auto-detection of languages from file extensions
-- **schema.rs** — SQLite schema migrations (v1-v3) via `rusqlite_migration`
-- **signals/** — Self-improving loop: signal collection, pattern detection, rule generation
-- **platforms.rs** — Multi-platform MCP config generation, CLAUDE.md injection, hooks, skills
-- **resolver.rs** — Import path resolution (filesystem probing, relative paths, index files)
-- **models.rs** — Core data structures (NodeKind, EdgeKind, GraphNode, GraphEdge, GraphStats)
+**kodegraf-cli** — The command-line interface. Subcommands for building the graph, querying it, validating files, running benchmarks, and configuring AI tool integration.
 
-### kodegraf-cli
+**kodegraf-mcp** — The MCP server. Wraps kodegraf-core in 17 tools that AI assistants call over stdio. Built with rmcp (the official Rust MCP SDK). Handles protocol negotiation, tool dispatch, and schema generation.
 
-CLI binary with subcommands: init, build, update, find, deps, dependents, impact, check, install, eval, status, insights, session-greeting, serve, generate-rules, hook.
+## Data Model
 
-### kodegraf-mcp
+The graph has two core tables:
 
-MCP server binary using `rmcp` (official Rust MCP SDK). Registers 10 tools via `#[tool]` macros. Runs over stdio transport. Auto-builds graph on first use if empty.
+**nodes** — One row per code entity: functions, classes, types, enums, constants, files, tests. Each node has a qualified name (`file.js::functionName`), file path, line range, language, and optional signature.
 
-### kodegraf-checks
+**edges** — Relationships between nodes: calls, imports, inherits, implements, contains, tested-by, depends-on. Source and target are qualified names.
 
-DiffGuard validation engine. 12 check types: import-exists, fn-exists, fn-signature, enum-value, type-field, export-exists, column-exists, model-field, boundary, deprecated, route-exists, test-exists. Each check implements the `Check` trait. Fuzzy matching for "Did you mean X?" suggestions.
+Both tables are indexed. FTS5 provides full-text search with porter stemming across node names, paths, and signatures. A separate flows table stores detected execution paths with criticality scores.
 
-## Data Flow
+## Build Pipeline
 
-```
-1. kodegraf build
-   → walker: git ls-files → list of parseable files
-   → parser: tree-sitter AST → extract nodes + edges
-   → graph: SQLite INSERT (batched per 200 files)
-   → resolver: resolve import paths to actual files
-   → FTS5: auto-populated via triggers
+1. **Walk** — `git ls-files` lists tracked files (fast, skips node_modules). Fallback: `ignore` crate with directory-level filtering.
+2. **Parse** — Each file is parsed with tree-sitter into an AST, then structural nodes and edges are extracted. Parallel parsing available via `KODEGRAF_WORKERS=N`.
+3. **Store** — Nodes and edges are inserted into SQLite with prepared statements and batched transactions (commit every 200 files).
+4. **Index** — FTS5 table rebuilt in a single batch (2 seconds for 390K nodes).
+5. **Resolve** — Import edges are resolved from raw strings to actual file paths using filesystem probing and graph lookup.
+6. **Flows** — Entry points detected, call chains traced via BFS, criticality scored.
 
-2. kodegraf find "query"
-   → graph.search_nodes():
-     Tier 1: FTS5 MATCH with porter stemmer
-     Tier 2: LIKE pattern matching
-     Tier 3: camelCase-aware split
+## MCP Integration
 
-3. Claude Code session
-   → SessionStart hook: kodegraf session-greeting (auto-build if empty)
-   → Claude calls MCP tool: kodegraf-mcp handles via rmcp
-   → PostToolUse hook: kodegraf update --fast (re-parse dirty files)
+`kodegraf install` writes five things:
 
-4. DiffGuard (kodegraf check)
-   → Read file source
-   → Extract symbols used (imports, function calls, enum values)
-   → Validate each against the graph
-   → Return errors with "Did you mean?" suggestions
-```
+- `.mcp.json` — tells the AI tool to start `kodegraf-mcp` over stdio
+- `CLAUDE.md` (prepended) — tells the AI to prefer Kodegraf tools over Grep
+- `.claude/settings.json` — hooks: auto-update graph on file edits, show graph stats on session start
+- `.claude/skills/` — four workflow templates
+- `.kodegraf/` — config, graph database
 
-## Database Schema
+The MCP server opens the graph database on startup. Each tool call locks the database, runs a query, and returns text. The `list_tools` response has `$schema` and `title` stripped from input schemas for Claude Code compatibility.
 
-```sql
--- v1: Core graph
-nodes (id, kind, name, qualified_name, file_path, line_start, line_end,
-       language, parent_name, params, return_type, is_test, file_hash,
-       signature, extra, updated_at)
+## Key Decisions
 
-edges (id, kind, source_qualified, target_qualified, file_path, line, extra)
-
-metadata (key, value)
-
-nodes_fts (name, qualified_name, file_path, signature)  -- FTS5, porter stemmer
-
--- v2: Self-improving loop
-signals (id, timestamp, session_id, file_path, check_type, severity,
-         wrote_value, actual_value, self_corrected, extra)
-
-rules (id, check_type, region, symbol, rule_text, occurrence_count,
-       sessions_count, last_hit, created_at, active)
-```
-
-## Key Design Decisions
-
-1. **Single binary, static linking**: All tree-sitter grammars compiled in. No runtime dependencies.
-2. **SQLite WAL mode**: Concurrent reads + single writer. No connection pool needed.
-3. **FTS5 with porter stemmer**: "regions" matches "region", natural language search works.
-4. **git ls-files for discovery**: O(n) on tracked files only. Skips node_modules/dist instantly.
-5. **Batched transactions**: Commit every 200 files during build. Keeps transactions short.
-6. **Edge resolution threshold**: Skip for >500K edges. Graph is still usable for find/search.
-7. **rmcp for MCP**: Official Rust SDK. Proper protocol implementation, no hand-rolled JSON-RPC.
-8. **Auto-build everywhere**: install auto-builds, session-greeting auto-builds, MCP server auto-builds.
+- **SQLite over Postgres** — local-first, zero config, single-file database, WAL mode for concurrent reads
+- **tree-sitter over LSP** — works on any file without a running language server, supports 11 languages in one binary
+- **rmcp over hand-rolled JSON-RPC** — official SDK handles MCP protocol correctly, macro-driven tool registration
+- **Serial parsing by default** — tree-sitter's C code can abort in threads on some files; serial is safe, parallel is opt-in
+- **FTS5 with porter stemmer** — "regions" matches "region", natural language queries work
+- **prepare_cached** — avoids re-preparing SQL on each of millions of inserts during build

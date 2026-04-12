@@ -1,55 +1,43 @@
-# Kodegraf Project Rules
+# Kodegraf
 
-## Always use Kodegraf MCP tools for codebase context
+Kodegraf builds a knowledge graph of codebases and exposes it to AI assistants via MCP. Four Rust crates, two binaries, one SQLite database.
 
-When you need to understand this codebase — finding functions, types, enums, imports, dependencies, or checking if something exists — **always use the kodegraf MCP tools first** before falling back to Grep, Glob, or Read.
+## Using Kodegraf tools in this repo
 
-### When to use which tool:
+Use the kodegraf MCP tools before falling back to Grep, Glob, or Read.
 
-| You need to... | Use this tool |
+| You need to... | Use this |
 |---|---|
-| Find a function, type, enum, or any symbol | `kodegraf_find` |
-| Know what values an enum has | `kodegraf_enum_values` |
-| Know what a file exports | `kodegraf_exports` |
-| Know what a file depends on | `kodegraf_deps` |
-| Know what depends on a file | `kodegraf_dependents` |
-| Search for anything related to a topic | `kodegraf_search` |
-| Verify code you just wrote is correct | `kodegraf_check` |
-
-### Rules:
-- Never guess internal function names, enum values, or import paths — always look them up via Kodegraf
-- If `kodegraf_find` returns no results, THEN fall back to Grep/Glob
-- After writing code, use `kodegraf_check` on every file you create or modify
+| Find a function, type, or symbol | `kodegraf_find` |
+| Trace who calls a function | `kodegraf_query` with `callers_of` |
+| Understand a file's dependencies | `kodegraf_deps` |
+| See what breaks if you change something | `kodegraf_impact` |
+| Validate code you wrote | `kodegraf_check` |
+| Get a quick overview of the graph | `kodegraf_context` |
 
 ## Architecture
 
-- **Workspace**: 4 Rust crates under `crates/`
-- **kodegraf-core**: Graph store (SQLite + FTS5), tree-sitter parser (11 languages), config, signals, walker
-- **kodegraf-cli**: CLI binary with all subcommands
-- **kodegraf-mcp**: MCP server binary (rmcp SDK, 10 tools, stdio transport)
-- **kodegraf-checks**: DiffGuard validation engine (12 check types)
+```
+crates/kodegraf-core      Graph store, tree-sitter parser, FTS5, flows, signals
+crates/kodegraf-checks    DiffGuard: 12 validation rules
+crates/kodegraf-cli       CLI binary (kodegraf)
+crates/kodegraf-mcp       MCP server binary (kodegraf-mcp), rmcp SDK, 17 tools
+```
 
-## Key Commands
+## Commands
 
 ```bash
-cargo build --workspace          # Build all crates
-cargo test --workspace           # Run tests (110+)
-cargo clippy --workspace         # Lint
+cargo build --workspace       # Build
+cargo test --workspace        # 112 tests
+cargo clippy --workspace      # Lint
 cargo install --path crates/kodegraf-cli   # Install CLI
 cargo install --path crates/kodegraf-mcp   # Install MCP server
 ```
 
-## Code Conventions
+## Conventions
 
-- **Error handling**: `anyhow::Result` for CLI, `thiserror` for library errors
-- **SQL**: Always parameterized queries (`?`), never string interpolation
-- **Paths**: Store repo-relative in graph, resolve at query time
-- **Tests**: Unit tests in each module file (`#[cfg(test)] mod tests`)
-
-## Security
-
-- No `eval()`, `exec()`, or dynamic code execution
-- No `shell=True` in subprocess calls
-- SQL queries use parameterized `?` placeholders
-- File paths validated to be within repo root
-- See [SECURITY.md](SECURITY.md) for full policy
+- `anyhow::Result` in CLI, `thiserror` in libraries
+- SQL: parameterized queries only, `prepare_cached` for hot paths
+- Paths: repo-relative in the graph, resolved at query time
+- Tests: `#[cfg(test)] mod tests` in each module
+- No network calls, no telemetry, no cloud — local-only

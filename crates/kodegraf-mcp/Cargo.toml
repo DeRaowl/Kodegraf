@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-description = "Kodegraf MCP server — 10 code intelligence tools for Claude Code, Cursor, etc."
+description = "MCP server exposing 17 code intelligence tools for Claude Code, Cursor, Windsurf, and Zed"
 readme = "../../README.md"
 
 [[bin]]

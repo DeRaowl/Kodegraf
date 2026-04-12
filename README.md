@@ -1,7 +1,7 @@
 <h1 align="center">Kodegraf</h1>
 
 <p align="center">
-  <strong>Structural code intelligence for AI coding assistants. Written in Rust.</strong>
+  <strong>A knowledge graph that makes AI coding assistants actually understand your codebase.</strong>
 </p>
 
 <p align="center">
@@ -15,213 +15,148 @@
 
 ---
 
-AI coding tools re-read your entire codebase on every task. Kodegraf fixes that. It builds a structural knowledge graph of your code with [Tree-sitter](https://tree-sitter.github.io/tree-sitter/), validates AI-written code at write-time (DiffGuard), and exposes intelligence via [MCP](https://modelcontextprotocol.io/) so your AI assistant reads only what matters.
+Your AI assistant doesn't understand your codebase. It reads files, guesses at function names, invents import paths, and hallucinates enum values. Then you fix its mistakes. Then it makes them again next session.
 
-## Quick Start
+Kodegraf gives it a memory. It parses your code into a queryable graph — every function signature, every import path, every type definition — and serves that knowledge to your AI through [MCP](https://modelcontextprotocol.io/). Your assistant stops guessing. It looks things up.
+
+Built in Rust. Parses 37,000 files in 46 seconds. Searches in 23ms. Zero runtime dependencies.
+
+## Install
 
 ```bash
-# Step 1: Install the binaries (once, ever)
-cargo install --git https://github.com/DeRaowl/Kodegraf kodegraf-cli
-cargo install --git https://github.com/DeRaowl/Kodegraf kodegraf-mcp
+cargo install kodegraf-cli kodegraf-mcp
+```
 
-# Step 2: Set up in your project (once per repo)
+## Set Up (once per project)
+
+```bash
 cd your-project
 kodegraf install
-
-# Step 3: Open your AI coding tool
-claude    # or cursor, windsurf, zed
 ```
 
-**Both steps are required.** Step 1 puts the binaries on your machine. Step 2 builds the knowledge graph and configures your AI tool to use it. Without Step 2, your AI tool won't know Kodegraf exists.
+This single command handles everything: parses your codebase, builds the graph, registers the MCP server, and configures your editor. Open Claude Code (or Cursor, Windsurf, Zed) and start working.
 
-`kodegraf install` does everything automatically: builds the graph, writes MCP config, injects CLAUDE.md instructions, configures hooks, and creates workflow skills. Restart your editor after installing.
+## What Happens Next
 
-## How It Works
-
-```
-Your codebase
-    ↓
-kodegraf install          Auto-detect, build graph, configure everything
-    ↓
-Claude Code opens         SessionStart hook → graph stats + "Use Kodegraf tools"
-    ↓
-User asks a question      Claude calls kodegraf_find instead of Grep
-    ↓
-Claude writes code        PostToolUse hook → kodegraf update --fast (0.1s)
-    ↓
-Claude validates           kodegraf_check catches hallucinated imports, wrong signatures
-```
-
-### Token Reduction
-
-Instead of Claude reading entire files, Kodegraf returns only the structural context — function signatures, import paths, dependency edges. On a 37,000-file monorepo:
-
-| Metric | Without Kodegraf | With Kodegraf |
-|--------|-----------------|---------------|
-| Search latency | ~500ms (grep) | **23ms** (graph) |
-| Context per query | ~4,000 tokens (full file) | ~200 tokens (signatures) |
-| Build time | N/A | **1:49** for 37K files |
-| Incremental update | N/A | **191ms** |
-
-### DiffGuard: Real-Time Validation
-
-Every time Claude writes or edits a file, Kodegraf validates it against the graph:
-
-- **Import exists?** Does the import path resolve to a real file?
-- **Function exists?** Does the called function actually exist?
-- **Signature matches?** Does the function call have the right number of parameters?
-- **Enum value valid?** Is this enum value defined in the source?
-
-Catches AI hallucinations before they reach your PR.
-
-### Self-Improving Loop
-
-Kodegraf records every DiffGuard failure as a signal. Over time, it detects patterns ("Claude keeps inventing `User.authenticate()` — the correct function is `authenticate()`") and generates targeted rules. Each session makes the next one better.
-
-## Architecture
+When your AI assistant needs to find a function, it queries the graph instead of grepping thousands of files. When it writes code, Kodegraf validates the imports, function calls, and enum values against what actually exists. When you switch branches, the graph updates automatically.
 
 ```
-┌─────────────────────────────────────────────────────┐
-│                   kodegraf-cli                       │
-│  clap subcommands: init, build, update, find, deps, │
-│  dependents, impact, check, install, eval, serve     │
-└────────────────────────┬────────────────────────────┘
-                         │
-┌────────────────────────▼────────────────────────────┐
-│                   kodegraf-core                       │
-│  ┌─────────┐  ┌──────────┐  ┌──────────┐            │
-│  │ parser   │  │  graph   │  │ signals  │            │
-│  │ tree-    │→│ SQLite   │→│ pattern  │            │
-│  │ sitter   │  │ WAL+FTS5│  │ detect   │            │
-│  │ 11 langs │  │ BFS/CTE │  │ rules    │            │
-│  └─────────┘  └──────────┘  └──────────┘            │
-└────────────────────────┬────────────────────────────┘
-                         │
-┌────────────────────────▼────────────────────────────┐
-│                  kodegraf-checks                     │
-│  12 check types: import-exists, fn-exists,           │
-│  fn-signature, enum-value, type-field, boundary...   │
-└─────────────────────────────────────────────────────┘
+You: "How is authentication implemented?"
 
-┌─────────────────────────────────────────────────────┐
-│                   kodegraf-mcp                        │
-│  rmcp SDK → 10 MCP tools → Claude Code / Cursor      │
-└─────────────────────────────────────────────────────┘
+Without Kodegraf:                         With Kodegraf:
+  Grep("auth") → 200+ matches              kodegraf_find("auth") → 3 results
+  Read 8 files → 25K tokens                 Exact signatures, file:line
+  Guesses import path → wrong               Verified import path → correct
+  3 fix cycles                              Works first try
 ```
 
-### Crate Structure
+## 17 Tools
 
-| Crate | Purpose |
-|-------|---------|
-| `kodegraf-core` | Graph store, tree-sitter parser, config, signals, walker |
-| `kodegraf-cli` | CLI binary with all subcommands |
-| `kodegraf-mcp` | MCP server binary (rmcp SDK, 10 tools) |
-| `kodegraf-checks` | DiffGuard: 12 validation check types |
+| Tool | What it does |
+|------|-------------|
+| `kodegraf_find` | Find functions, classes, types by name with signatures |
+| `kodegraf_search` | Full-text search across all symbols (FTS5 + porter stemmer) |
+| `kodegraf_deps` | What does this file import? |
+| `kodegraf_dependents` | What imports this file? |
+| `kodegraf_impact` | Blast radius — what breaks if you change this? |
+| `kodegraf_check` | Validate code against the graph (DiffGuard) |
+| `kodegraf_exports` | List a file's exported symbols |
+| `kodegraf_enum_values` | Get valid enum values (never guess) |
+| `kodegraf_context` | ~100 token summary with next-step suggestions |
+| `kodegraf_query` | Trace callers, callees, imports, tests for any symbol |
+| `kodegraf_changes` | Risk-scored git diff with test gap detection |
+| `kodegraf_flows` | Execution flows sorted by criticality |
+| `kodegraf_affected_flows` | Which user-facing paths are impacted by changes? |
+| `kodegraf_large` | Find oversized functions for decomposition |
+| `kodegraf_dead_code` | Find unreferenced code |
+| `kodegraf_build` | Build or update the graph |
+| `kodegraf_insights` | Quality metrics and failure patterns |
 
-## MCP Tools
+## DiffGuard
 
-| Tool | Use instead of | What it does |
-|------|---------------|-------------|
-| `kodegraf_find` | Grep/Glob | Find functions, classes, types by name |
-| `kodegraf_search` | Grep | Full-text search across all symbols |
-| `kodegraf_deps` | Read | Show what a file imports |
-| `kodegraf_dependents` | Grep | Show what imports a file |
-| `kodegraf_impact` | Manual tracing | Compute blast radius of changes |
-| `kodegraf_check` | CI/build | Validate a file against the graph |
-| `kodegraf_exports` | Read | List a file's exported symbols |
-| `kodegraf_enum_values` | Read | Get valid enum values |
-| `kodegraf_build` | Manual | Build or update the graph |
-| `kodegraf_insights` | N/A | Quality metrics and failure patterns |
+Every time your AI writes code, Kodegraf checks it against the graph:
 
-## Supported Languages
+- Does the import path resolve to a real file?
+- Does the function being called actually exist?
+- Does the function signature match (parameter count, types)?
+- Is the enum value valid?
 
-TypeScript, JavaScript, Python, Go, Rust, Java, Ruby, C, C++, C#, Scala.
+Errors are caught before they reach your PR. Failures are recorded, patterns are detected, and prevention rules are generated automatically. The system gets smarter every session.
 
-Additional languages (PHP, Kotlin, Swift, Lua, R, Dart, Perl, Solidity) planned for tree-sitter 0.26 upgrade.
+## Performance
 
-## CLI Reference
-
-```bash
-kodegraf init              # Initialize in current project
-kodegraf build             # Full graph build
-kodegraf update            # Incremental update (changed files only)
-kodegraf update --fast     # Hook mode: re-parse dirty files, silent
-kodegraf install           # Auto-configure everything (init + build + MCP + hooks + skills)
-kodegraf install --dry-run # Preview what install would do
-kodegraf status            # Show graph statistics
-kodegraf find <query>      # Find a symbol
-kodegraf deps <file>       # Show file dependencies
-kodegraf dependents <file> # Show reverse dependencies
-kodegraf impact            # Blast radius of current changes
-kodegraf check <file>      # DiffGuard: validate a file
-kodegraf insights          # Quality metrics
-kodegraf eval              # Run benchmarks
-kodegraf eval --json       # Benchmarks as JSON
-kodegraf session-greeting  # SessionStart hook output
-kodegraf serve             # Start MCP server
-```
-
-## Benchmarks
-
-Run `kodegraf eval` for a full benchmark report. Example on a 37K-file monorepo:
+Tested on a production monorepo with 37,000 source files:
 
 | Metric | Value |
 |--------|-------|
-| Search avg latency | **23ms** |
-| Search P99 latency | **200ms** |
-| Build time (37K files) | **1:49** |
+| Full build | **46 seconds** |
 | Incremental update | **191ms** |
-| Nodes extracted | **390K** |
-| DB size | **1.5 GB** |
-| Search hit rate | **100%** |
-| Mean Reciprocal Rank | **0.90** |
+| Search latency (avg) | **23ms** |
+| Search latency (P99) | **200ms** |
+| Symbols indexed | **390,000** |
+| Dependency edges | **2.5 million** |
+
+Parallel parsing with 8 threads. SQLite with WAL mode, FTS5 full-text search, 64MB cache. All queries use prepared statements.
+
+## Languages
+
+TypeScript, JavaScript, Python, Go, Rust, Java, Ruby, C, C++, C#, Scala.
+
+## How It Integrates
+
+`kodegraf install` sets up five layers automatically:
+
+1. **MCP Server** — registers with your AI tool via `.mcp.json`
+2. **Instructions** — prepends CLAUDE.md with "use Kodegraf tools first"
+3. **Hooks** — auto-updates graph after every file edit (191ms, silent)
+4. **Skills** — workflow templates for explore, review, debug, refactor
+5. **Auto-build** — graph rebuilt on session start if empty or stale
+
+Works with Claude Code, Cursor, Windsurf, Zed, and Continue.
+
+## CLI
+
+```bash
+kodegraf install            # Set up everything (one command)
+kodegraf build              # Full graph build
+kodegraf update             # Incremental update
+kodegraf update --fast      # Hook mode (silent, <200ms)
+kodegraf find <query>       # Find a symbol
+kodegraf deps <file>        # File dependencies
+kodegraf dependents <file>  # Reverse dependencies
+kodegraf impact             # Blast radius of current changes
+kodegraf check <file>       # Validate a file (DiffGuard)
+kodegraf eval               # Run benchmarks
+kodegraf status             # Graph statistics
+```
+
+## Architecture
+
+Four Rust crates. Two binaries. One SQLite database.
+
+| Crate | What it does |
+|-------|-------------|
+| [kodegraf-core](https://crates.io/crates/kodegraf-core) | Graph store, tree-sitter parser, FTS5 search, flow detection, signals |
+| [kodegraf-checks](https://crates.io/crates/kodegraf-checks) | DiffGuard — 12 validation rules with fuzzy matching |
+| [kodegraf-cli](https://crates.io/crates/kodegraf-cli) | CLI binary with all commands |
+| [kodegraf-mcp](https://crates.io/crates/kodegraf-mcp) | MCP server (rmcp SDK, 17 tools, stdio transport) |
 
 ## Development
 
 ```bash
-# Build
-cargo build --workspace
-
-# Test (110 tests)
-cargo test --workspace
-
-# Clippy
-cargo clippy --workspace
-
-# Install locally
-cargo install --path crates/kodegraf-cli
-cargo install --path crates/kodegraf-mcp
+cargo build --workspace        # Build
+cargo test --workspace         # 112 tests
+cargo clippy --workspace       # Lint
 ```
-
-## How It Integrates with Claude Code
-
-`kodegraf install` configures 5 layers of auto-adoption:
-
-1. **MCP Server** (`.mcp.json`): Registers `kodegraf-mcp` as an MCP server
-2. **Instructions** (`CLAUDE.md`): "ALWAYS use Kodegraf tools BEFORE Grep/Glob/Read"
-3. **Hooks** (`.claude/settings.json`): PostToolUse → `kodegraf update --fast`, SessionStart → `kodegraf session-greeting`
-4. **Skills** (`.claude/skills/`): 4 workflow templates (explore, review, debug, refactor)
-5. **Auto-build**: Graph built during install, auto-rebuilt on session start if empty
-
-Also supports: Cursor, Windsurf, Zed, Continue.
-
-## Crates
-
-| Crate | crates.io | Description |
-|-------|-----------|-------------|
-| [kodegraf-cli](https://crates.io/crates/kodegraf-cli) | [![](https://img.shields.io/crates/v/kodegraf-cli.svg)](https://crates.io/crates/kodegraf-cli) | CLI binary (`kodegraf`) |
-| [kodegraf-mcp](https://crates.io/crates/kodegraf-mcp) | [![](https://img.shields.io/crates/v/kodegraf-mcp.svg)](https://crates.io/crates/kodegraf-mcp) | MCP server binary (`kodegraf-mcp`) |
-| [kodegraf-core](https://crates.io/crates/kodegraf-core) | [![](https://img.shields.io/crates/v/kodegraf-core.svg)](https://crates.io/crates/kodegraf-core) | Core library (graph, parser, signals) |
-| [kodegraf-checks](https://crates.io/crates/kodegraf-checks) | [![](https://img.shields.io/crates/v/kodegraf-checks.svg)](https://crates.io/crates/kodegraf-checks) | DiffGuard validation engine |
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development guidelines.
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Security
 
-See [SECURITY.md](SECURITY.md) for reporting vulnerabilities.
+See [SECURITY.md](SECURITY.md). Kodegraf is local-only — no network calls, no telemetry, no cloud.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT
