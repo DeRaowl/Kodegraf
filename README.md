@@ -102,6 +102,25 @@ Parallel parsing with 8 threads. SQLite with WAL mode, FTS5 full-text search, 64
 
 TypeScript, JavaScript, Python, Go, Rust, Java, Ruby, C, C++, C#, Scala.
 
+## How It Works
+
+```mermaid
+flowchart TB
+    A[Your Codebase] -->|"tree-sitter (8 threads)"| B["Knowledge Graph<br/>SQLite + FTS5"]
+    B -->|"23ms queries"| C[kodegraf-mcp<br/>17 MCP tools]
+    C <-->|"MCP stdio"| D[Claude Code]
+    C <-->|"MCP stdio"| E[Cursor / Windsurf / Zed]
+    D -->|"PostToolUse hook"| F["kodegraf update --fast<br/>191ms"]
+    F -->|"re-parse changed files"| B
+    D -->|"SessionStart hook"| G["kodegraf session-greeting<br/>graph stats"]
+    B -->|"DiffGuard"| H["Validate imports, signatures,<br/>enum values at write-time"]
+
+    style B fill:#b2f2bb,stroke:#333
+    style C fill:#a5d8ff,stroke:#333
+    style D fill:#d0bfff,stroke:#333
+    style H fill:#ffec99,stroke:#333
+```
+
 ## How It Integrates
 
 `kodegraf install` sets up five layers automatically:
