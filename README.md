@@ -105,20 +105,21 @@ TypeScript, JavaScript, Python, Go, Rust, Java, Ruby, C, C++, C#, Scala.
 ## How It Works
 
 ```mermaid
-flowchart TB
-    A[Your Codebase] -->|"tree-sitter (8 threads)"| B["Knowledge Graph<br/>SQLite + FTS5"]
-    B -->|"23ms queries"| C[kodegraf-mcp<br/>17 MCP tools]
-    C <-->|"MCP stdio"| D[Claude Code]
-    C <-->|"MCP stdio"| E[Cursor / Windsurf / Zed]
-    D -->|"PostToolUse hook"| F["kodegraf update --fast<br/>191ms"]
-    F -->|"re-parse changed files"| B
-    D -->|"SessionStart hook"| G["kodegraf session-greeting<br/>graph stats"]
-    B -->|"DiffGuard"| H["Validate imports, signatures,<br/>enum values at write-time"]
+flowchart LR
+    A[📁 Codebase] --> B[🔨 Build]
+    B --> C[🧠 Graph]
+    C --> D[🔌 MCP Server]
+    D --> E[🤖 AI Assistant]
+    E -->|edits code| F[✅ DiffGuard]
+    F -->|validates| C
+    E -->|auto-update| C
 
-    style B fill:#b2f2bb,stroke:#333
-    style C fill:#a5d8ff,stroke:#333
-    style D fill:#d0bfff,stroke:#333
-    style H fill:#ffec99,stroke:#333
+    style A fill:#e8e8e8,color:#000
+    style B fill:#4dabf7,color:#fff
+    style C fill:#51cf66,color:#fff
+    style D fill:#845ef7,color:#fff
+    style E fill:#ff922b,color:#fff
+    style F fill:#ffd43b,color:#000
 ```
 
 ## How It Integrates
