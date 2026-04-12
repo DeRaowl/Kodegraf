@@ -615,7 +615,7 @@ dependencies = [
 
 [[package]]
 name = "kodegraf-checks"
-version = "0.1.3"
+version = "0.1.5"
 dependencies = [
  "anyhow",
  "kodegraf-core",
@@ -629,7 +629,7 @@ dependencies = [
 
 [[package]]
 name = "kodegraf-cli"
-version = "0.1.3"
+version = "0.1.5"
 dependencies = [
  "anyhow",
  "clap",
@@ -641,7 +641,7 @@ dependencies = [
 
 [[package]]
 name = "kodegraf-core"
-version = "0.1.3"
+version = "0.1.5"
 dependencies = [
  "anyhow",
  "ignore",
@@ -670,7 +670,7 @@ dependencies = [
 
 [[package]]
 name = "kodegraf-mcp"
-version = "0.1.3"
+version = "0.1.5"
 dependencies = [
  "anyhow",
  "kodegraf-checks",
